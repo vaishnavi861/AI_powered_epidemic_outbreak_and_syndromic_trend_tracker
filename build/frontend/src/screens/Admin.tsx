@@ -176,7 +176,7 @@ export default function Admin() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-4">
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-5 sm:px-6">
       <HeroCard
         eyebrow="Admin"
         pill={state}

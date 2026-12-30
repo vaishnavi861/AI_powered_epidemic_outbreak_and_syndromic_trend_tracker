@@ -355,7 +355,7 @@ export default function Home({ user, goAlerts, searchRequest }: Props) {
     // live 27 Dec 2026). So the map keeps a 320 px minimum on desktop
     // and the screen scrolls instead of crushing it; on a tall
     // desktop nothing changes (no overflow, no scroll).
-    <div className="flex h-full flex-col overflow-y-auto">
+    <div className="mx-auto flex h-full w-full max-w-[1200px] flex-col overflow-y-auto">
       {/* 3D hero band — the user's India-map clip, muted and looping,
           with the black hero card overlaid. It sits above the map in
           normal flow and collapses on demand, so it never blocks the

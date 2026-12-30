@@ -28,9 +28,9 @@ interface Props {
 
 function StatCard({ value, label, sub }: { value: string; label: string; sub: string }) {
   return (
-    <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
-      <CardContent className="p-4">
-        <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{value}</p>
+    <Card className="hover-lift min-h-[104px] min-w-0 rounded-2xl bg-white shadow-sm dark:bg-slate-900">
+      <CardContent className="p-3.5 sm:p-4">
+        <p className="font-display break-words text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">{value}</p>
         <p className="mt-0.5 text-sm font-medium text-slate-800 dark:text-slate-100">{label}</p>
         <p className="text-xs text-slate-500 dark:text-slate-400">{sub}</p>
       </CardContent>
@@ -162,19 +162,22 @@ export default function Dashboard({ onNavigate }: Props) {
             Track. Analyze. Stay Ahead.
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Monitoring of epidemics and health trends across India — IDSP district data
-            2009–2022, latest week {latestWeek}.
+            District-wise epidemic surveillance and outbreak risk assessment for India.
+            Source: Integrated Disease Surveillance Programme (IDSP) district data,
+            2009–2022; latest week {latestWeek}. Grey on the map means no data reported,
+            not absence of disease.
           </p>
         </div>
         <img
           src="/vaccine-glove.webp"
           alt="Gloved hand holding a vaccine vial"
-          className="hidden h-36 w-64 shrink-0 rounded-2xl object-cover object-right sm:block"
+          className="h-36 w-full shrink-0 rounded-2xl object-cover object-[72%_center] sm:h-36 sm:w-64"
+          width={512} height={288} decoding="async"
         />
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard
           value={String(stateCount)}
           label="States & UTs"
@@ -217,7 +220,7 @@ export default function Dashboard({ onNavigate }: Props) {
               </div>
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Dengue · week of {latestWeek}</p>
-            <div className="mt-3 h-[420px]">
+            <div className="mt-3 h-[340px] sm:h-[420px]">
               {riskLoading ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
               ) : riskError ? (
@@ -240,32 +243,36 @@ export default function Dashboard({ onNavigate }: Props) {
         </Card>
 
         <div className="space-y-6">
-          <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
-            <CardContent className="relative overflow-hidden p-5">
-              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-                Together for a Healthier India
-              </h2>
-              <p className="mt-2 max-w-[70%] text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                Early signals, district by district — so response starts before outbreaks
-                grow.
-              </p>
-              <Button
-                className="mt-4 bg-black text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
-                onClick={() => onNavigate('outbreaks')}
-              >
-                Learn More
-              </Button>
-              <div className="pointer-events-none absolute -bottom-4 -right-2" aria-hidden="true">
-                <img
-                  src="/virus-red.png"
-                  alt=""
-                  className="h-32 w-32 max-w-none object-contain sm:h-40 sm:w-40"
-                />
+          <Card className="hover-lift rounded-2xl bg-white shadow-sm dark:bg-slate-900">
+            <CardContent className="flex items-end gap-3 overflow-hidden p-5 sm:gap-4">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-lg font-bold leading-snug text-slate-900 dark:text-white sm:text-xl">
+                  Together for a Healthier India
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                  Early signals, district by district — so response starts before outbreaks
+                  grow.
+                </p>
+                <Button
+                  className="mt-4 bg-black text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+                  onClick={() => onNavigate('outbreaks')}
+                >
+                  Learn More
+                </Button>
               </div>
+              {/* Virus in normal flow at bottom-right, clear of all
+                  text at every width — never absolutely positioned
+                  over the heading or body (user screenshot, 30 Dec). */}
+              <img
+                src="/virus-red.png"
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none -mb-3 -mr-3 h-24 w-24 shrink-0 object-contain sm:-mb-4 sm:-mr-4 sm:h-36 sm:w-36"
+              />
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
+          <Card className="hover-lift rounded-2xl bg-white shadow-sm dark:bg-slate-900">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">Recent Alerts</h2>
@@ -297,7 +304,7 @@ export default function Dashboard({ onNavigate }: Props) {
 
       {/* Bottom row */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
+        <Card className="hover-lift rounded-2xl bg-white shadow-sm dark:bg-slate-900">
           <CardContent className="p-5">
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">Epidemic Trends</h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -318,7 +325,7 @@ export default function Dashboard({ onNavigate }: Props) {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
+        <Card className="hover-lift rounded-2xl bg-white shadow-sm dark:bg-slate-900">
           <CardContent className="p-5">
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">State-wise Overview</h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -336,7 +343,7 @@ export default function Dashboard({ onNavigate }: Props) {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
+        <Card className="hover-lift rounded-2xl bg-white shadow-sm dark:bg-slate-900">
           <CardContent className="flex h-full flex-col p-5">
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">Insights</h2>
             {riskLoading ? (
@@ -368,6 +375,14 @@ export default function Dashboard({ onNavigate }: Props) {
           </CardContent>
         </Card>
       </div>
+
+      <p className="border-t border-slate-200 pt-4 text-xs leading-relaxed text-slate-500 dark:border-slate-700 dark:text-slate-400">
+        Data source: IDSP district weekly reports (EpiClim), 2009–2022, latest week{' '}
+        {latestWeek}. District boundaries: BharAtlas LGD districts (2026), 786 districts in
+        36 States and Union Territories. AES clusters are flagged for investigation and are
+        not confirmed Nipah cases. Figures are shown with their source week; stale data is
+        labelled by that week and is not presented as current.
+      </p>
     </div>
   )
 }

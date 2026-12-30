@@ -51,7 +51,7 @@ export default function Syndromes() {
   ]
 
   return (
-    <div className="space-y-4">
+    <div className="page-container space-y-4 py-5 sm:py-6">
       <HeroCard
         pill="Syndromes"
         title="Syndromic trends"
