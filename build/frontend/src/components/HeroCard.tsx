@@ -25,7 +25,7 @@ export default function HeroCard({
     <div className={`relative ${className}`}>
       {/* Flowing waves behind the card — faint, never busy. */}
       <WaveBackground className="pointer-events-none absolute -inset-x-2 -top-3 h-[calc(100%+24px)] w-[calc(100%+16px)] text-slate-400 dark:text-slate-500" />
-      <div className="hero-card relative flex items-center gap-4 overflow-hidden rounded-2xl px-5 py-4">
+      <div className="hero-card relative flex items-center gap-3 overflow-hidden rounded-2xl px-4 py-4 sm:gap-4 sm:px-5">
         <WaveBackground className="pointer-events-none absolute inset-0 h-full w-full text-white" />
         <div className="relative min-w-0 flex-1">
           {eyebrow && (
@@ -44,7 +44,7 @@ export default function HeroCard({
             <img
               src="/virus-red.png"
               alt=""
-              className="-mr-8 -mt-6 h-24 w-24 max-w-none object-contain sm:-mr-12 sm:-mt-8 sm:h-44 sm:w-44"
+              className="-mr-5 -mt-4 h-20 w-20 max-w-none object-contain sm:-mr-12 sm:-mt-8 sm:h-44 sm:w-44"
             />
           </div>
         )}
