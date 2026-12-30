@@ -227,12 +227,12 @@ export default function UploadForecast() {
         text="Upload weekly cases for up to 4 districts and see a 2026 baseline forecast computed from your file only — for showing the project working to the jury."
       />
 
-      <Card className="rounded-2xl bg-white shadow-sm">
+      <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
         <CardContent className="p-5">
-          <h2 className="font-display text-xl font-bold text-slate-900">
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
             Honest limits — read this first
           </h2>
-          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700">
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
             {LIMITS.map((line) => (
               <li key={line}>{line}</li>
             ))}
@@ -240,10 +240,10 @@ export default function UploadForecast() {
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl bg-white shadow-sm">
+      <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
         <CardContent className="p-5">
-          <h2 className="font-display text-xl font-bold text-slate-900">1 · Upload your CSV</h2>
-          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">1 · Upload your CSV</h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             Exact format — header district,week,cases, week as YYYY-MM-DD, one row per
             district per week, up to 4 districts.
           </p>
@@ -268,15 +268,15 @@ export default function UploadForecast() {
               Download sample CSV
             </Button>
           </div>
-          {demoError && <p className="mt-3 text-sm text-slate-600">{demoError}</p>}
+          {demoError && <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">{demoError}</p>}
           {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
           {source === 'demo' && (
-            <p className="mt-3 text-sm text-slate-600">
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
               Demo sample — historical EpiClim data (2022), not real 2026 counts.
             </p>
           )}
           {source === 'upload' && rows && (
-            <p className="mt-3 text-sm text-slate-600">
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
               Loaded {rows.length} rows from your file — processed in your browser only.
             </p>
           )}
@@ -285,7 +285,7 @@ export default function UploadForecast() {
 
       {forecasts.length > 0 && (
         <div className="space-y-4">
-          <p className="text-sm font-medium text-slate-700">
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
             Baseline forecast — mean of the last 4 reported weeks, computed in your
             browser from your file only. This is NOT the outbreak-probability model.
           </p>
@@ -296,10 +296,10 @@ export default function UploadForecast() {
                 value: w.cases,
               }))
               return (
-                <Card key={f.district} className="rounded-2xl bg-white shadow-sm">
+                <Card key={f.district} className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
                   <CardContent className="p-5">
-                    <h3 className="font-display text-lg font-bold text-slate-900">{f.district}</h3>
-                    <p className="mt-1 text-sm text-slate-700">
+                    <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{f.district}</h3>
+                    <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">
                       Baseline (mean of last 4 weeks): {f.baseline} cases/week
                     </p>
                     <div className="mt-3">
@@ -307,7 +307,7 @@ export default function UploadForecast() {
                     </div>
                     <table className="mt-3 w-full text-sm">
                       <thead>
-                        <tr className="border-b text-left text-slate-500">
+                        <tr className="border-b text-left text-slate-500 dark:text-slate-400">
                           <th className="py-1.5 pr-2 font-medium">Week</th>
                           <th className="py-1.5 pr-2 font-medium">Baseline forecast</th>
                           <th className="py-1.5 font-medium">Range (min–max)</th>
@@ -316,16 +316,16 @@ export default function UploadForecast() {
                       <tbody>
                         {f.forecastWeeks.map((w) => (
                           <tr key={w.week} className="border-b last:border-0">
-                            <td className="py-1.5 pr-2 text-slate-700">{fmtDate(w.week)}</td>
-                            <td className="py-1.5 pr-2 text-slate-700">{w.predicted} cases</td>
-                            <td className="py-1.5 text-slate-700">
+                            <td className="py-1.5 pr-2 text-slate-700 dark:text-slate-200">{fmtDate(w.week)}</td>
+                            <td className="py-1.5 pr-2 text-slate-700 dark:text-slate-200">{w.predicted} cases</td>
+                            <td className="py-1.5 text-slate-700 dark:text-slate-200">
                               {w.lower}–{w.upper} cases
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    <p className="mt-2 text-xs text-slate-500">
+                    <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
                       Baseline forecast — mean of the last 4 reported weeks, computed in
                       your browser from your file only. This is NOT the
                       outbreak-probability model.

@@ -28,11 +28,11 @@ interface Props {
 
 function StatCard({ value, label, sub }: { value: string; label: string; sub: string }) {
   return (
-    <Card className="rounded-2xl bg-white shadow-sm">
+    <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
       <CardContent className="p-4">
-        <p className="font-display text-2xl font-bold text-slate-900">{value}</p>
-        <p className="mt-0.5 text-sm font-medium text-slate-800">{label}</p>
-        <p className="text-xs text-slate-500">{sub}</p>
+        <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{value}</p>
+        <p className="mt-0.5 text-sm font-medium text-slate-800 dark:text-slate-100">{label}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{sub}</p>
       </CardContent>
     </Card>
   )
@@ -155,13 +155,13 @@ export default function Dashboard({ onNavigate }: Props) {
           Healthier India" card below, so the two pictures never overlap. */}
       <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="max-w-2xl">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
             India Epidemic Monitor
           </p>
-          <h1 className="font-display mt-2 text-3xl font-bold leading-tight text-slate-900 sm:text-4xl">
+          <h1 className="font-display mt-2 text-3xl font-bold leading-tight text-slate-900 dark:text-white sm:text-4xl">
             Track. Analyze. Stay Ahead.
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             Monitoring of epidemics and health trends across India — IDSP district data
             2009–2022, latest week {latestWeek}.
           </p>
@@ -199,11 +199,11 @@ export default function Dashboard({ onNavigate }: Props) {
 
       {/* Map + right column */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="rounded-2xl bg-white shadow-sm lg:col-span-2">
+        <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900 lg:col-span-2">
           <CardContent className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-bold text-slate-900">India Outbreak Map</h2>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">India Outbreak Map</h2>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
                 {(['high', 'watch', 'low', 'no-data'] as const).map((level) => (
                   <span key={level} className="flex items-center gap-1.5">
                     <span
@@ -216,12 +216,12 @@ export default function Dashboard({ onNavigate }: Props) {
                 ))}
               </div>
             </div>
-            <p className="mt-1 text-xs text-slate-500">Dengue · week of {latestWeek}</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Dengue · week of {latestWeek}</p>
             <div className="mt-3 h-[420px]">
               {riskLoading ? (
-                <p className="text-sm text-slate-500">Loading…</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
               ) : riskError ? (
-                <p className="text-sm text-slate-600">{riskError}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-300">{riskError}</p>
               ) : (
                 <RiskMap
                   risks={districts}
@@ -240,17 +240,17 @@ export default function Dashboard({ onNavigate }: Props) {
         </Card>
 
         <div className="space-y-6">
-          <Card className="rounded-2xl bg-white shadow-sm">
+          <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
             <CardContent className="relative overflow-hidden p-5">
-              <h2 className="font-display text-xl font-bold text-slate-900">
+              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
                 Together for a Healthier India
               </h2>
-              <p className="mt-2 max-w-[70%] text-sm leading-relaxed text-slate-600">
+              <p className="mt-2 max-w-[70%] text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                 Early signals, district by district — so response starts before outbreaks
                 grow.
               </p>
               <Button
-                className="mt-4 bg-black text-white hover:bg-slate-800"
+                className="mt-4 bg-black text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
                 onClick={() => onNavigate('outbreaks')}
               >
                 Learn More
@@ -265,25 +265,25 @@ export default function Dashboard({ onNavigate }: Props) {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl bg-white shadow-sm">
+          <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
             <CardContent className="p-5">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl font-bold text-slate-900">Recent Alerts</h2>
+                <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">Recent Alerts</h2>
                 <Button variant="link" className="h-auto p-0 text-sm" onClick={() => onNavigate('alerts')}>
                   View All
                 </Button>
               </div>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Nipah / AES clusters flagged for investigation
               </p>
               {clustersError ? (
-                <p className="mt-3 text-sm text-slate-600">{clustersError}</p>
+                <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">{clustersError}</p>
               ) : clusters.length === 0 ? (
-                <p className="mt-3 text-sm text-slate-500">Loading…</p>
+                <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Loading…</p>
               ) : (
                 <ul className="mt-3 space-y-2.5">
                   {clusters.slice(0, 5).map((c, i) => (
-                    <li key={`${c.district}-${c.week}-${i}`} className="text-sm text-slate-700">
+                    <li key={`${c.district}-${c.week}-${i}`} className="text-sm text-slate-700 dark:text-slate-200">
                       {c.district}, {c.state} — {c.cases} cases · {fmtDate(c.week)} · baseline{' '}
                       {c.baseline_8w}
                     </li>
@@ -297,38 +297,38 @@ export default function Dashboard({ onNavigate }: Props) {
 
       {/* Bottom row */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="rounded-2xl bg-white shadow-sm">
+        <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
           <CardContent className="p-5">
-            <h2 className="font-display text-xl font-bold text-slate-900">Epidemic Trends</h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">Epidemic Trends</h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Maharashtra · Dengue · last 52 weeks of data
             </p>
             {trendError ? (
-              <p className="mt-3 text-sm text-slate-600">{trendError}</p>
+              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">{trendError}</p>
             ) : trendWeeks.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-500">Loading…</p>
+              <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Loading…</p>
             ) : (
               <>
                 <div className="mt-3">
                   <TrendSpark weeks={trendWeeks} height={96} />
                 </div>
-                <p className="mt-2 text-xs text-slate-500">{trendRange}</p>
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{trendRange}</p>
               </>
             )}
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl bg-white shadow-sm">
+        <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
           <CardContent className="p-5">
-            <h2 className="font-display text-xl font-bold text-slate-900">State-wise Overview</h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">State-wise Overview</h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               District risk mix · week of {latestWeek}
             </p>
             <div className="mt-4">
               {riskLoading ? (
-                <p className="text-sm text-slate-500">Loading…</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
               ) : riskError ? (
-                <p className="text-sm text-slate-600">{riskError}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-300">{riskError}</p>
               ) : (
                 <RiskDonut counts={riskCounts} />
               )}
@@ -336,15 +336,15 @@ export default function Dashboard({ onNavigate }: Props) {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl bg-white shadow-sm">
+        <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">
           <CardContent className="flex h-full flex-col p-5">
-            <h2 className="font-display text-xl font-bold text-slate-900">Insights</h2>
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">Insights</h2>
             {riskLoading ? (
-              <p className="mt-3 text-sm text-slate-500">Loading…</p>
+              <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Loading…</p>
             ) : riskError ? (
-              <p className="mt-3 text-sm text-slate-600">{riskError}</p>
+              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">{riskError}</p>
             ) : (
-              <p className="mt-3 text-sm leading-relaxed text-slate-700">
+              <p className="mt-3 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                 {riskCounts.high} districts at High risk and {riskCounts.watch} on Watch for
                 Dengue in the week of {latestWeek}
                 {topHigh.length > 0 && (
@@ -360,7 +360,7 @@ export default function Dashboard({ onNavigate }: Props) {
               </p>
             )}
             <Button
-              className="mt-6 w-full bg-black text-white hover:bg-slate-800"
+              className="mt-6 w-full bg-black text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
               onClick={() => onNavigate('outbreaks')}
             >
               View Detailed Report
