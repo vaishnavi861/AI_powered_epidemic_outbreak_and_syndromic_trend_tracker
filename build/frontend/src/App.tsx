@@ -116,7 +116,8 @@ export default function App() {
       <Toaster theme={theme} />
       {/* Header: logo + title, search, data-week chip, sign-in/theme.
           Nav below it wraps to two rows at 360px so nothing is cut. */}
-      <header className="border-b border-line bg-surface px-3 py-2">
+      <header className="border-b border-line bg-surface py-2">
+        <div className="page-container">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -261,19 +262,20 @@ export default function App() {
             </button>
           ))}
         </nav>
+        </div>
       </header>
 
       {backendDown && (
-        <div className="border-b border-amber-200 bg-warn-soft px-3 py-2 text-sm text-warn dark:border-amber-900" role="alert">
+        <div className="border-b border-amber-200 bg-warn-soft py-2 text-sm text-warn dark:border-amber-900" role="alert"><div className="page-container">
           Backend not reachable — the map shows district shapes only, and live numbers are
           unavailable. Start the backend (build/backend: uvicorn main:app --reload) to see data.
-        </div>
+        </div></div>
       )}
 
-      <main className="min-h-0 flex-1 overflow-hidden">
+      <main key={screen} className="screen-in min-h-0 flex-1 overflow-hidden">
         {screen === 'dashboard' && (
           <div className="h-full overflow-y-auto">
-            <div className="mx-auto max-w-7xl px-4 py-4">
+            <div className="page-container py-5 sm:py-6">
               <Dashboard
                 onNavigate={(s) => go(s === 'map' ? 'home' : s)}
               />
@@ -310,7 +312,7 @@ export default function App() {
         )}
         {screen === 'upload' && (
           <div className="h-full overflow-y-auto">
-            <div className="mx-auto w-full max-w-3xl px-4 py-4">
+            <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
               <UploadForecast />
             </div>
           </div>
