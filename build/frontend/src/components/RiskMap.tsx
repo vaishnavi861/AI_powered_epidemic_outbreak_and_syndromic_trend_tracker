@@ -1,6 +1,11 @@
 // Map-first command screen: full India map coloured by district risk.
-// Basemap is intentionally blank (no external tiles): the map is the
-// district shapes themselves, so it works without a tile provider.
+// Basemap toggle (Streets / Satellite, bottom-right on the map):
+// Streets is OpenStreetMap raster tiles, Satellite is Esri World
+// Imagery; both sit BELOW the district fill so the risk colours stay
+// on top, and the district fill goes slightly transparent on
+// satellite so the imagery shows through. The map still works with
+// no tiles at all — the district shapes are the map; a tile failure
+// just leaves the plain background colour behind them.
 // Grey always means NO DATA, never "safe". Every colour is paired
 // with a text label in the legend beside the map.
 //
@@ -19,14 +24,17 @@
 //     collapsed, the window resized, or the alert column changed
 //     height, and NOTHING ever re-fitted. The first fit was computed
 //     against a short container and stayed wrong.
-//   * So this file now (a) fits with small even padding (24 px) so
+//   * So this file now (a) fits with small even padding (12 px) so
 //     the tall country is not squeezed by wasted padding, (b) checks
 //     after every fit that the map's visible bounds really contain
-//     the whole country bbox, and re-fits (up to 3 tries) if not,
+//     the whole country bbox (lon 68.18–97.41, lat 6.75–37.09, 0.3°
+//     slack), and re-fits (up to 5 tries, increasing delay) if not,
 //     (c) watches the container with a ResizeObserver and re-fits
 //     whenever it grows/shrinks — unless the user has deliberately
 //     panned or zoomed, in which case their view is left alone until
-//     they press "Show whole India", and (d) exposes the map as
+//     they press "Show whole India", (d) re-fits 600 ms AND 1.5 s
+//     after load (fonts/layout settling) and once more when the risk
+//     data first loads, and (e) exposes the map as
 //     window.__riskMap so a support check can read getBounds() and
 //     prove the whole country is in frame.
 //   * The map canvas is dark navy (the reference command-map style)
@@ -105,6 +113,18 @@ function fillExpression(risks: DistrictRisk[]): maplibregl.ExpressionSpecificati
   return expr as maplibregl.ExpressionSpecification
 }
 
+function applyBasemap(map: maplibregl.Map, mode: 'streets' | 'satellite'): void {
+  // Both raster sources exist from load, so this only flips layer
+  // visibility and paint — the map is never recreated. Guards on
+  // getLayer: before the style loads the layers do not exist yet
+  // (the initial style already carries the right values).
+  if (!map.getLayer('basemap-streets') || !map.getLayer('basemap-satellite')) return
+  map.setLayoutProperty('basemap-streets', 'visibility', mode === 'streets' ? 'visible' : 'none')
+  map.setLayoutProperty('basemap-satellite', 'visibility', mode === 'satellite' ? 'visible' : 'none')
+  map.setPaintProperty('background', 'background-color', mode === 'satellite' ? '#0a1a26' : '#e8eef2')
+  map.setPaintProperty('districts-fill', 'fill-opacity', mode === 'satellite' ? 0.7 : 0.85)
+}
+
 interface Props {
   risks: DistrictRisk[]
   riskAvailable: boolean
@@ -116,17 +136,25 @@ interface Props {
   disease?: string
   /** Shown in the hover line: e.g. "Week of 13 Jun 2022". */
   weekLabel?: string
+  /** Default basemap; the user can switch it on the map itself. */
+  basemap?: 'streets' | 'satellite'
 }
 
-// Small even padding: the old top-40 / bottom-70 padding stole
-// height from a tall country in a short container and helped crop it.
-const FIT_PADDING = { top: 24, bottom: 24, left: 24, right: 24 } as const
+// Small even padding (12 px, Dec 2026 hardening — was 24 px): the
+// old top-40 / bottom-70 padding stole height from a tall country
+// in a short container and helped crop it.
+const FIT_PADDING = { top: 12, bottom: 12, left: 12, right: 12 } as const
 
-export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMapError, focusRequest, disease = '', weekLabel = '' }: Props) {
+export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMapError, focusRequest, disease = '', weekLabel = '', basemap: basemapProp = 'streets' }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const [loading, setLoading] = useState(true)
   const [geoError, setGeoError] = useState<string | null>(null)
+  // Basemap toggle state, initialised from the prop so the parent
+  // can choose the default; the user switches it on the map itself.
+  const [basemap, setBasemap] = useState<'streets' | 'satellite'>(basemapProp)
+  const basemapRef = useRef(basemapProp)
+  basemapRef.current = basemap
   const risksRef = useRef(risks)
   risksRef.current = risks
   const bboxRef = useRef<Bounds | null>(null)
@@ -141,7 +169,8 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
   const userMovedRef = useRef(false)
   // Re-fit helper, shared by load / resize / focus: resize first,
   // fit, then CHECK the visible bounds really contain the whole
-  // country and try again (up to 3 times) if they do not.
+  // country and try again (up to 5 times, with increasing delay)
+  // if they do not.
   const fitWholeRef = useRef<(animate: boolean) => void>(() => {})
 
   useEffect(() => {
@@ -161,15 +190,19 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
         tries += 1
         const vb = map.getBounds()
         // Whole country in frame? Allow 0.3° of slack for rounding.
+        // Country bbox (from the shapes themselves): lon 68.18–97.41,
+        // lat 6.75–37.09.
         const ok =
           vb.getWest() <= b[0][0] + 0.3 &&
           vb.getEast() >= b[1][0] - 0.3 &&
           vb.getSouth() <= b[0][1] + 0.3 &&
           vb.getNorth() >= b[1][1] - 0.3
-        if (!ok && tries < 3) {
+        if (!ok && tries < 5) {
           map.resize()
           map.fitBounds(b, { padding: FIT_PADDING, animate: false })
-          window.setTimeout(check, 300)
+          // Increasing delay: the layout may still be settling
+          // (fonts, hero, alert column) when the early tries run.
+          window.setTimeout(check, 300 * tries)
         }
       }
       window.setTimeout(check, 300)
@@ -263,14 +296,42 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
               states: { type: 'geojson', data: statesGeojson },
               stateLabels: { type: 'geojson', data: labelPoints },
               highRiskPoints: { type: 'geojson', data: highPoints },
+              // Basemap raster tiles, below the district fill. Both
+              // sources exist from load; the toggle only flips their
+              // layer visibility (see applyBasemap).
+              satellite: {
+                type: 'raster',
+                tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+                tileSize: 256,
+                attribution: 'Esri, Maxar, Earthstar Geographics',
+              },
+              streets: {
+                type: 'raster',
+                tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                tileSize: 256,
+                attribution: '© OpenStreetMap contributors',
+              },
             },
             layers: [
               {
                 id: 'background',
                 type: 'background',
-                // Dark command-map canvas in both themes (reference
-                // style): the district colours read clearly on it.
-                paint: { 'background-color': '#0a1a26' },
+                // Dark navy on satellite (reference command-map
+                // style), pale blue-grey on streets — set from the
+                // basemap; see applyBasemap.
+                paint: { 'background-color': basemapProp === 'satellite' ? '#0a1a26' : '#e8eef2' },
+              },
+              {
+                id: 'basemap-streets',
+                type: 'raster',
+                source: 'streets',
+                layout: { visibility: basemapProp === 'streets' ? 'visible' : 'none' },
+              },
+              {
+                id: 'basemap-satellite',
+                type: 'raster',
+                source: 'satellite',
+                layout: { visibility: basemapProp === 'satellite' ? 'visible' : 'none' },
               },
               {
                 id: 'districts-fill',
@@ -278,7 +339,9 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
                 source: 'districts',
                 paint: {
                   'fill-color': fillExpression(risksRef.current),
-                  'fill-opacity': 0.85,
+                  // Slightly transparent on satellite so the
+                  // imagery shows through; solid on streets.
+                  'fill-opacity': basemapProp === 'satellite' ? 0.7 : 0.85,
                 },
               },
               {
@@ -339,15 +402,21 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
           } as maplibregl.StyleSpecification,
           bounds: bbox,
           fitBoundsOptions: { padding: FIT_PADDING },
-          // maxBounds is deliberately generous: if it hugs the country
-          // (the old code used the country box + 4°), MapLibre
-          // clamps the zoom so the view never shows area outside it,
-          // and a wide map column can then never zoom out far enough
-          // to fit the whole country — Kashmir and Kanyakumari get
-          // cropped. A wide box still stops anyone panning away.
+          // maxBounds is deliberately VERY generous (country ±90° lon,
+          // ±30° lat): it only stops anyone panning to the other side
+          // of the world. A tighter box CROPS the country — verified
+          // in Chromium 27 Dec 2026: with the old ±15°/±10° box the
+          // map clamped to zoom 3.71 and showed only lat 10.61–33.91
+          // (Kashmir and Kanyakumari cut), because a wide-but-short
+          // map column (1100×472) needs to show ~81° of longitude
+          // to fit the country's 30° of latitude, and the old box
+          // only allowed 59°. Removing maxBounds and re-fitting in
+          // the same session gave zoom 3.25, lat 5.87–37.79 — the
+          // whole country in frame. So the box must be wider than
+          // any fit's visible longitude span, or it binds the fit.
           maxBounds: [
-            [bbox[0][0] - 15, bbox[0][1] - 10],
-            [bbox[1][0] + 15, bbox[1][1] + 10],
+            [bbox[0][0] - 90, bbox[0][1] - 30],
+            [bbox[1][0] + 90, bbox[1][1] + 30],
           ],
           attributionControl: false,
           // Dynamic by design: drag to pan, scroll to zoom, pinch on
@@ -375,26 +444,43 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
         )
         map.on('load', () => {
           setLoading(false)
+          // The user may have toggled the basemap before the style
+          // finished loading; apply the current choice now.
+          if (map) applyBasemap(map, basemapRef.current)
           // Fit now, and fit again after the layout settles: the map
           // is created while the hero/columns are still laying out,
           // and the first fit can be computed against a short
           // container. fitWhole() also verifies the country is
-          // really in frame and retries if it is not.
+          // really in frame and retries if it is not. The 1.5 s
+          // refit catches fonts/layout settling after the first
+          // two fits (Dec 2026 hardening — the user still saw
+          // Kashmir/Kanyakumari cut on the Render build).
           fitWhole(false)
           window.setTimeout(() => {
             if (!cancelled && map) fitWhole(false)
           }, 600)
+          window.setTimeout(() => {
+            if (!cancelled && map) fitWhole(false)
+          }, 1500)
           const pending = focusRef.current
           if (pending) applyFocus(pending)
         })
         // The user panned/zoomed on purpose: stop auto-refitting on
         // resize so their view is never yanked back. "Show whole
-        // India" clears this flag (see applyFocus).
-        map.on('movestart', () => {
-          userMovedRef.current = true
+        // India" clears this flag (see applyFocus). Only a REAL user
+        // gesture counts: programmatic moves (fitBounds with
+        // animate, e.g. "Show whole India" itself) fire movestart /
+        // zoomstart with originalEvent === undefined, and treating
+        // those as user moves left the flag set right after the
+        // reset — so a later window resize never re-fitted and the
+        // country came out cropped top and bottom (verified live
+        // 27 Dec 2026: after "Show whole India", shrinking the
+        // viewport to 520 px high left lat 22.5–23.0 in frame).
+        map.on('movestart', (e) => {
+          if (e.originalEvent) userMovedRef.current = true
         })
-        map.on('zoomstart', () => {
-          userMovedRef.current = true
+        map.on('zoomstart', (e) => {
+          if (e.originalEvent) userMovedRef.current = true
         })
         // Re-fit when the container itself changes size (hero
         // collapses, window resizes, phone rotates) — the missing
@@ -420,8 +506,24 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
           })
           ro.observe(containerRef.current)
         }
+        // Tile errors from the basemap raster sources (Esri / OSM)
+        // must never blank the map: the district shapes are the map,
+        // the imagery is decoration. In an offline sandbox, or on a
+        // network that blocks the tile hosts, the tiles fail and the
+        // districts still draw on the plain background colour — so
+        // ignore those errors entirely instead of showing the red
+        // "Map not available" overlay for a missing decoration.
         map.on('error', (e) => {
+          const src = (e as { sourceId?: string }).sourceId ?? ''
           const msg = e.error?.message ?? 'Map failed to load'
+          if (
+            src === 'satellite' ||
+            src === 'streets' ||
+            msg.includes('arcgisonline.com') ||
+            msg.includes('tile.openstreetmap.org')
+          ) {
+            return
+          }
           setGeoError(msg)
           onMapError(msg)
         })
@@ -492,10 +594,20 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
   // Recolour when the risk data or the selected week changes, and
   // rebuild the high-risk glow dots (risk data arrives after the
   // map is created, so the dots built at load time may be empty).
+  // The FIRST risk load also re-fits the whole country: risk data
+  // arriving can change the alert column's height, and a fit made
+  // before it loaded can be computed against a short container.
+  // Only the first load re-fits — week changes must not yank the
+  // user's view.
+  const fittedAfterRiskRef = useRef(false)
   useEffect(() => {
     const map = mapRef.current
     if (!map || !map.getLayer('districts-fill')) return
     map.setPaintProperty('districts-fill', 'fill-color', fillExpression(risks))
+    if (risks.length > 0 && !fittedAfterRiskRef.current && !userMovedRef.current) {
+      fittedAfterRiskRef.current = true
+      fitWholeRef.current(false)
+    }
     const src = map.getSource('highRiskPoints') as maplibregl.GeoJSONSource | undefined
     const geojson = geojsonRef.current
     if (src && geojson) {
@@ -520,10 +632,19 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
     }
   }, [risks])
 
-  // The map canvas is dark navy by design (reference command-map
-  // style) in both themes, so there is no theme effect here: the old
-  // one re-painted the background from --map-bg on every theme
-  // change and would undo the dark canvas.
+  // Basemap toggle: switch tile visibility, background colour and
+  // district opacity. Both sources exist from load, so the map is
+  // never recreated — only layer visibility/paint changes.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    applyBasemap(map, basemap)
+  }, [basemap])
+
+  // The map canvas is dark navy on satellite and pale on streets
+  // (reference command-map style) in both themes, so there is no
+  // theme effect here: the old one re-painted the background from
+  // --map-bg on every theme change and would undo the basemap.
 
   // Highlight the selected district.
   useEffect(() => {
@@ -563,6 +684,27 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
       <div className="pointer-events-none absolute left-1/2 top-2 max-w-[92%] -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-center text-[11px] leading-tight text-white">
         Drag to move · Scroll to zoom · Click a district to open it
         <span className="hidden sm:inline"> · “Show whole India” resets the view</span>
+      </div>
+      {/* Basemap toggle — bottom-right, above the attribution, so it
+          never covers the centred hint on a 360 px phone. Compact
+          pill; the active basemap is black with white text. */}
+      <div className="absolute bottom-10 right-2 z-10 flex rounded-full bg-white/90 p-0.5 shadow-lg" role="group" aria-label="Basemap">
+        <button
+          type="button"
+          onClick={() => setBasemap('streets')}
+          aria-pressed={basemap === 'streets'}
+          className={`rounded-full px-2.5 py-1 text-xs font-medium ${basemap === 'streets' ? 'bg-slate-900 text-white' : 'text-slate-700'}`}
+        >
+          Streets
+        </button>
+        <button
+          type="button"
+          onClick={() => setBasemap('satellite')}
+          aria-pressed={basemap === 'satellite'}
+          className={`rounded-full px-2.5 py-1 text-xs font-medium ${basemap === 'satellite' ? 'bg-slate-900 text-white' : 'text-slate-700'}`}
+        >
+          Satellite
+        </button>
       </div>
     </div>
   )

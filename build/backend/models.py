@@ -149,9 +149,10 @@ class AlertCheckResponse(BaseModel):
     # XGBoost second opinion on the latest real week (observed surge
     # + SHAP reasons). Present whenever it could be computed.
     xgboost_check: Optional[XGBoostCheckResponse] = None
-    # Delivery status per channel (dashboard / email / SMS) — see
-    # sms.build_delivery_status. Email is always "not_configured"
-    # until a Gmail send is wired; SMS is mock-only in this build.
+    # Delivery status per channel (dashboard / email / SMS) —
+    # built by alert_notify.legacy_delivery_status from the
+    # shared mail + SMS gate (Dec 2026): email to every
+    # health-authority user, SMS for Urgent. Test mode logs only.
     delivery_status: Optional[dict] = None
     note: str
 

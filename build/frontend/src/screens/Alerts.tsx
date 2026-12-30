@@ -5,8 +5,9 @@
 // to this device, and the screen says so.
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { api, apiV2, DISEASES, fmtDate, type AlertItem, type AlertV2 } from '../api'
+import { api, apiV2, DISEASES, fmtDate, getToken, type AlertItem, type AlertV2 } from '../api'
 import HeroCard from '../components/HeroCard'
+import { alertMeaning } from '../components/PlainMeaning'
 import RiskBadge from '../components/RiskBadge'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import {
@@ -34,7 +35,7 @@ import {
 import { Skeleton } from '../components/ui/skeleton'
 import { Textarea } from '../components/ui/textarea'
 
-type RowStatus = 'active' | 'acknowledged' | 'closed'
+type RowStatus = 'active' | 'acknowledged' | 'investigating' | 'closed'
 
 type Row = {
   key: string
@@ -57,14 +58,11 @@ type Row = {
   } | null
 }
 
-const ACK_KEY = 'tracker_alert_local_status'
-
-function loadLocal(): Record<string, RowStatus> {
-  try {
-    return JSON.parse(localStorage.getItem(ACK_KEY) ?? '{}') as Record<string, RowStatus>
-  } catch {
-    return {}
-  }
+const STATUS_LABEL: Record<RowStatus, string> = {
+  active: 'Active',
+  acknowledged: 'Acknowledged',
+  investigating: 'Investigating',
+  closed: 'Closed',
 }
 
 function toRow(a: AlertV2): Row {
@@ -92,8 +90,6 @@ export default function Alerts() {
   const [disease, setDisease] = useState('Dengue')
   const [levelFilter, setLevelFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [local, setLocal] = useState<Record<string, RowStatus>>(loadLocal)
-  const [localFallback, setLocalFallback] = useState(false)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [closeTarget, setCloseTarget] = useState<Row | null>(null)
   const [settings, setSettings] = useState(() => {
@@ -108,8 +104,38 @@ export default function Alerts() {
   })
   const [settingsSaved, setSettingsSaved] = useState(false)
 
+  // The v2 feed needs a login (GET /alerts/v2 is role-scoped and
+  // 401s without a token). When signed in it is the ONLY feed:
+  // falling back to the legacy /alerts list while logged in hid
+  // v2 outages behind "v2 feed not live yet". Signed out, the
+  // legacy list is the honest fallback and the note says so.
   useEffect(() => {
     setState('loading')
+    const loadLegacy = () =>
+      api
+        .alerts(undefined, disease)
+        .then((list: AlertItem[]) => {
+          setRows(
+            list.map((a) => ({
+              key: String(a.id),
+              id: a.id,
+              level: a.forecast_cases > a.threshold ? 'high' : 'watch',
+              district: a.district ?? null,
+              state: a.state,
+              disease: a.disease,
+              date: a.alert_date,
+              cases: a.forecast_cases,
+              threshold: a.threshold,
+              message: a.message,
+              delivery: null,
+              status: 'active' as RowStatus,
+            })),
+          )
+          setState('ok')
+          setNote(
+            'Source: GET /alerts (public list — sign in to see the live v2 feed with delivery status and actions)',
+          )
+        })
     apiV2
       .alertsV2(undefined, disease)
       .then((list: AlertV2[]) => {
@@ -117,50 +143,25 @@ export default function Alerts() {
         setState('ok')
         setNote('Source: GET /alerts/v2')
       })
-      .catch(() =>
-        api
-          .alerts(undefined, disease)
-          .then((list: AlertItem[]) => {
-            setRows(
-              list.map((a) => ({
-                key: String(a.id),
-                id: a.id,
-                level: a.forecast_cases > a.threshold ? 'high' : 'watch',
-                district: a.district ?? null,
-                state: a.state,
-                disease: a.disease,
-                date: a.alert_date,
-                cases: a.forecast_cases,
-                threshold: a.threshold,
-                message: a.message,
-                delivery: null,
-                status: 'active' as RowStatus,
-              })),
-            )
-            setState('ok')
-            setNote('Source: GET /alerts (v2 feed not live yet — delivery status unavailable)')
-          })
-          .catch((e: Error) => {
+      .catch((e: Error) => {
+        if (!getToken()) {
+          void loadLegacy().catch((le: Error) => {
             setState('unavailable')
-            setNote(e.message)
-          }),
-      )
+            setNote(le.message)
+          })
+          return
+        }
+        setState('unavailable')
+        setNote(`Live alert feed failed while signed in: ${e.message}`)
+      })
   }, [disease])
 
-  const statusOf = (r: Row): RowStatus => local[r.key] ?? r.status
+  const statusOf = (r: Row): RowStatus => r.status
 
-  const saveLocal = (key: string, s: RowStatus) => {
-    const next = { ...local, [key]: s }
-    setLocal(next)
-    try {
-      localStorage.setItem(ACK_KEY, JSON.stringify(next))
-    } catch {
-      // ignore
-    }
-    setLocalFallback(true)
-  }
-
-  /** Run a server action; fall back to this device only on failure. */
+  /** Run a server action. The server status is the source of
+   *  truth: on failure the row is NOT changed — the old code
+   *  saved the action on this device only, which showed a status
+   *  the server did not have. */
   const runAction = async (
     row: Row,
     action: 'acknowledge' | 'investigate' | 'close' | 'false-alarm',
@@ -178,19 +179,10 @@ export default function Alerts() {
               : apiV2.falseAlarmAlert
       const updated = await call(row.id)
       setRows((rs) => rs.map((r) => (r.key === row.key ? toRow(updated) : r)))
-      setLocal((prev) => {
-        const next = { ...prev }
-        delete next[row.key]
-        return next
-      })
       toast.success(`Alert ${verb} on the server.`)
     } catch (e) {
-      // Server did not confirm — keep the action on this device only,
-      // and say so.
-      const fallback: RowStatus = action === 'acknowledge' ? 'acknowledged' : 'closed'
-      saveLocal(row.key, fallback)
       toast.error(
-        `Server did not confirm — saved on this device only. ${e instanceof Error ? e.message : ''}`,
+        `Server did not confirm — status unchanged. ${e instanceof Error ? e.message : ''}`,
       )
     } finally {
       setBusyKey(null)
@@ -204,8 +196,7 @@ export default function Alerts() {
           (levelFilter === 'all' || r.level === levelFilter) &&
           (statusFilter === 'all' || statusOf(r) === statusFilter),
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, levelFilter, statusFilter, local],
+    [rows, levelFilter, statusFilter],
   )
 
   const saveSettings = () => {
@@ -226,11 +217,11 @@ export default function Alerts() {
         text="Acknowledge, investigate or close alerts. Actions are saved on the server — the status shown is the server's."
       />
 
-      {localFallback && (
+      {!getToken() && (
         <Alert>
           <AlertDescription>
-            One or more actions could not reach the server and are saved on this device only.
-            They will not show on another device.
+            You are signed out — the list below is the public alert list and the action buttons
+            need a sign-in (they will say so if you try).
           </AlertDescription>
         </Alert>
       )}
@@ -268,6 +259,7 @@ export default function Alerts() {
             <SelectItem value="all">All statuses</SelectItem>
             <SelectItem value="active">Active</SelectItem>
             <SelectItem value="acknowledged">Acknowledged</SelectItem>
+            <SelectItem value="investigating">Investigating</SelectItem>
             <SelectItem value="closed">Closed</SelectItem>
           </SelectContent>
         </Select>
@@ -290,18 +282,13 @@ export default function Alerts() {
       <div className="space-y-2">
         {filtered.map((r) => {
           const st = statusOf(r)
-          const statusMeta = {
-            active: { label: 'Active' },
-            acknowledged: { label: 'Acknowledged' },
-            closed: { label: 'Closed' },
-          } as const
           const busy = busyKey === r.key
           return (
             <Card key={r.key}>
               <CardContent className="p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <RiskBadge level={r.level === 'high' ? 'high' : r.level === 'watch' ? 'watch' : 'low'} />
-                  <Badge variant={st === 'active' ? 'secondary' : 'outline'}>{statusMeta[st].label}</Badge>
+                  <Badge variant={st === 'active' ? 'secondary' : 'outline'}>{STATUS_LABEL[st]}</Badge>
                   <span className="ml-auto text-xs text-muted-foreground">{fmtDate(r.date)}</span>
                 </div>
                 <p className="mt-1 text-sm font-medium text-ink">
@@ -309,6 +296,7 @@ export default function Alerts() {
                   {r.state} — {r.disease}
                 </p>
                 <p className="text-sm text-ink-soft">{r.message}</p>
+                <p className="mt-1 text-xs text-ink">{alertMeaning(r.level, r.beds ?? null)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {r.beds ? (
                     <>
@@ -335,14 +323,16 @@ export default function Alerts() {
                   )}
                   {st !== 'closed' && (
                     <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => void runAction(r, 'investigate', 'marked as investigating')}
-                      >
-                        Investigate
-                      </Button>
+                      {(st === 'active' || st === 'acknowledged') && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void runAction(r, 'investigate', 'marked as investigating')}
+                        >
+                          Investigate
+                        </Button>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"

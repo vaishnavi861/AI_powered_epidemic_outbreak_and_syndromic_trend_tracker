@@ -337,3 +337,77 @@ dialog, 116 home phone 360 px, 117 alerts phone, 118 home WebGL
 retry, 119 outbreaks after 20 s (44 signals — PASS), 120 syndromes
 after 20 s (Febrile rising — PASS). 121 was a duplicate of 112 and
 was removed. PDF: workspace/your_files/iomp-render-feature-test.pdf.
+
+## Live native verification, 27 Dec 2026 (shots 129–134)
+
+Verified LIVE against the local native stack (Postgres 16, 8,984 rows /
+796,427 cases; hospital infrastructure 433 rows loaded; backend
+uvicorn on 127.0.0.1:8000, Vite dev on 127.0.0.1:5173), real Chromium
+via Playwright, 1440×900, logged out. Frontend is commit 6e50972
+(About removed from nav, plain-language "About this data" strip on
+Home, "What does this mean?" lines, map maxBounds fix). Map bounds at
+load: lon 42.19–123.40, lat 5.87–37.79, zoom 3.25 — whole India in
+frame (Kashmir to Kanyakumari, all NE states).
+
+| File | What it shows |
+|---|---|
+| `129-home-desktop.png` | Home, full India map in frame, risk colours for week 13 Jun 2022 (green Low, amber Watch, red High at the south tip), "About this data — in plain words" strip (red = attention now, amber = watch, grey = no data, never safe; forecast about 1 in 11 alerts real; no COVID data, so no corona prediction; beds are state totals from Health Dynamics of India 2024-25, as on 31 Mar 2025). Alert feed shows the logged-out fallback ("No alerts for Dengue right now. Source: GET /alerts (v2 feed not live yet)"). What it means: the map is the whole country at a glance, and the plain-words strip says what each colour means. Next: sign in to see the live alert feed. |
+| `130-outbreaks-desktop.png` | Outbreaks: "44 detected signals, 44 AES clusters". Each card is an AES cluster labelled "investigate, never confirmed Nipah" (Bhandara 7 Oct 2019, 4 cases; Wardha 26 Aug 2019, 9 cases; Muzaffarpur 9 Jul 2018, 5 cases). What it means: these are past clusters worth investigating, not confirmed Nipah. Next: pick a cluster and check its district. |
+| `131-syndromes-desktop.png` | Syndromes: Febrile (vector-borne fever), "rising", 10,992 reported cases in the EpiClim stream, newest data 2022-06-13, with a weekly trend chart. What it means: fever reports are climbing before any diagnosis is confirmed — the early warning. Next: watch the Febrile line week by week. |
+| `132-district-panel.png` | District panel for Pune, Maharashtra (Dengue), opened by clicking the map: Watch — rising, outbreak probability 0.09 for the next 2 weeks, "Why this forecast — the model's inputs, in words" (most recent report 2022-05-16, 12 cases; model hgb_outbreak_prob_v1, pooled PR-AUC 0.048 — low skill: investigate, do not treat as confirmed), "Cases — last 12 weeks: 596 cases", "What does this mean? Pune reported 596 Dengue cases in the last 12 weeks. Cases are roughly steady. Keep watching this district.", and "Data freshness: STALE — 13 Jun 2022 (1658d ago)". What it means: Pune needs watching, not action, and the data is old — the panel says so plainly. Next: ask the district team to confirm this week's reports and re-check in 7 days. |
+| `133-district-beds.png` | Same Pune panel scrolled to beds: "Total hospital beds in the state — real, published: 73,466 beds in Maharashtra" with the facility breakdown (CHC 14,978; DH standalone 8,798; DH as Medical College 1,891; Medical College standalone 22,417; PHC 17,888; SDH standalone 7,494; SDH as Medical College 0), source Health Dynamics of India 2024-25 (MoHFW), as on 31 Mar 2025 — "State total only — no district-level bed data exists publicly, so this is NOT the district's beds. These are total beds, not free beds." Below: "Free hospital beds — reported by hospitals: No hospital has reported free beds for this district." What it means: the state has 73,466 beds in total, but nobody knows how many are free in Pune right now, because no hospital has reported. Next: hospitals need to report free beds for the surge alerts to work. |
+| `134-admin-beds.png` | Admin (logged out): Users ("User management is not available — the server has no user-list endpoint yet"), Import weekly data (CSV upload, same format as POST /ingest), Data freshness and errors (Data ends 16 May 2022, latest Maharashtra dengue week 16 May 2022, database mode postgres, live feed not_available — no public machine-readable live weekly district feed exists; IHIP is login-only). What it means: this is the control room — data ends May 2022 and there is no live feed until a health authority exports from IHIP. Next: sign in as admin to manage users and import new data. |
+
+## Known UI limitations (from shots 129–134)
+
+- The Home alert feed, logged out, still falls back to the legacy feed
+  ("GET /alerts (v2 feed not live yet)") — the v2 feed needs a login.
+  The same fallback was in shots 46 and 53.
+- The top-right "Connecting…" (live-update stream) was still showing
+  when shot 129 was taken.
+- The browser console shows repeated 401s for GET /alerts/v2
+  (the v2 alert feed needs a login); logged out, Home falls back to
+  the legacy feed, which is the message visible in shot 129. The
+  beds panel itself loaded fine (GET /api/v2/beds returns 200
+  logged out) and the visible screens show no error.
+- On Syndromes the trend chart's x-axis labels are cut off at the
+  bottom of the 900 px viewport (chart continues below the fold).
+
+## Button / alarm fix verification, 27 Dec 2026 (shots 141–146)
+
+Taken 27 Dec 2026, 17:00–17:30 IST, in headless Chromium (Playwright
+1.66.1) at 1440×900 (desktop) and 360×800 (phone), signed in as the
+sandbox admin, against the production build served statically from a
+throwaway copy with `VITE_API_URL=http://127.0.0.1:8000` baked in,
+talking to the sandbox backend on `http://127.0.0.1:8000` (8,984 live
+rows). Demo data was seeded first (`scripts/demo_seed_4_districts.py`:
+12 open TEST alerts for Pune, Nagpur, Adilabad and Rangareddy) and
+cleaned up afterwards (`scripts/demo_cleanup_4_districts.py`: live rows
+back to 8,984, TEST rows 0 in every table). Every action below was
+clicked live in the browser and re-checked against the server. The full
+per-button table is in `docs/BUTTON-AUDIT.md`.
+
+| File | What it shows |
+|---|---|
+| `141-home-signed-in-alert-feed.png` | Home, signed in, in dark mode (the theme toggle had just been clicked — the header button reads "Light"). Whole India map in frame, week slider honestly disabled with the label "Only 1 week of data — 13 Jun 2022", and the alert feed showing the live v2 TEST alerts — "Source: GET /alerts/v2", no "v2 feed not live yet": Rangareddy, Telangana — Dengue (64 cases, threshold 48.0), Adilabad, Telangana — Dengue (70 cases, threshold 54.7), Nagpur, Maharashtra — Dengue (66 cases), each labelled "TEST: … DEMO data only — not real 2026 cases." What it means: signing in turns on the live alert feed, and the demo alerts are clearly marked as test data. Next: open Alerts to act on one. |
+| `142-alerts-acknowledge-close.png` | Alerts screen after three live clicks: Rangareddy — Dengue still Active; Adilabad — Dengue now "Investigating"; Nagpur — Dengue now "Closed"; Pune — Dengue now "Acknowledged" (bottom of the shot). Toast at bottom right: "Alert closed on the server." Each status was confirmed by a fresh GET /alerts/v2 (ids 13 acknowledged, 15 investigating, 14 closed). What it means: Acknowledge, Investigate and Close really change the alert on the server — the status on screen is the server's, not a local pretence. Next: a district officer would acknowledge the alerts for their own district. |
+| `143-report-submitted.png` | Report screen: "Report filed — reference 10. TEST report: labelled TEST, not shown in live views." (toast bottom right: "Report filed — reference 10.") Filed as Verify Tester, PHC Verify, Pune, Dengue, 7 cases, week 21 Dec 2026, with the "This is a TEST report" box ticked (on by default). The report was confirmed in the database (`clinic_reports` id 10, 7 cases, `is_test=true`) and deleted again in cleanup. What it means: a clinic can file a report in under a minute and gets a reference number back; a test report can never leak into the live numbers. Next: file a bed report from the same screen when beds change. |
+| `144-admin-import-test-toggle.png` | Admin screen: "Created verify-test@test.local (viewer)." above the "Import weekly data" card, where the TEST upload box is ticked and the file `admin_test_import.csv` was imported: "TEST upload: 1 rows added, 0 rejected. New latest date: 2022-06-13. Stored in disease_reports table (Postgres). TEST rows are labelled is_test=true and never appear in live views or alerts." The row landed in the database as id 9018 (Mumbai, Dengue, 4 cases, `is_test=true`) even though the file itself said `is_test=false` — the toggle is what marked it. Below, "Data freshness and errors" still shows data ending 16 May 2022. What it means: an admin can add a user and safely import a test file without touching live data. Next: a real weekly file from IHIP would be imported with the box unticked. |
+| `145-district-panel.png` | District panel for Dangs, Gujarat (Dengue), opened by clicking the map after jumping to Maharashtra: "No data" badge, "Close panel ✕" button at the top, "No reports of Dengue in Dangs, Gujarat — the model has nothing to learn from here, so its probability is low." Under "Cases — last 12 weeks": "District trend not available for Dangs (No data for Dengue in Gujarat.) Showing the state trend instead — this is Gujarat as a whole, not Dangs." — 804 cases in 12 weeks, state trend for Gujarat. What it means: clicking any district opens its panel, and when the district itself has no data the panel says so plainly and shows the state picture instead, labelled as the state picture. Next: click Close panel and pick another district. |
+| `146-home-phone-360.png` | Home on a 360 px phone, signed in (toast: "Signed in as admin@test.local (admin)."). The nav wraps to two rows (Map, Report, Alerts, Outbreaks / Syndromes, Admin), "Show whole India" is first and visible without scrolling, and the whole India map is visible as a full map, not a thin band (496 px tall). What it means: the same command screen works on a phone a field officer would actually carry. Next: tap a district on the phone to open its panel. |
+
+## Known UI limitations (from shots 141–146)
+
+- Shot 141 is in dark mode (the theme toggle was clicked just before the
+  shot was taken); the rest of the desktop shots are back in light mode.
+- The week slider cannot move — by design: the risk feed carries exactly
+  one week (13 Jun 2022), so the slider is disabled and says so.
+- In shot 145 the panel is for Dangs (Gujarat), not a Maharashtra
+  district: the map was zoomed to Maharashtra and Dangs sits on its
+  border, in frame. The district-trend 404 behind it is handled by the
+  labelled state-trend fallback, which is what the panel shows.
+- One 401 appears in the browser console before sign-in (the v2 feed
+  needs a login — expected); after sign-in there are no console errors.
+- Lab Cancel and False alarm were not clicked live in this run (see
+  `docs/BUTTON-AUDIT.md`); the island buttons and map zoom + / − were
+  last clicked live by the frontend agent earlier on 27 Dec 2026.

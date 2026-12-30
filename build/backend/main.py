@@ -50,7 +50,7 @@ from forecasting import PROPHET_AVAILABLE, clear_forecast_cache, get_forecast
 from ingest import IngestFileError, validate_upload
 from lab import LabResultError, load_lab_results, register_lab_routes, save_lab_result
 from pooled_forecast import MIN_RAW_REPORTS, forecast_thin_state
-from sms import SMS_PROVIDER, build_delivery_status, send_alert_notifications
+from sms import SMS_PROVIDER  # legacy sms.py: only the provider name is still read here; alert delivery now goes through alert_notify.py (shared gate: mail + SMS)
 from models import (
     AlertCheckResponse,
     AlertItem,
@@ -698,31 +698,52 @@ def check_alert(
             "reason": xgb_result["reason"],
         })
         raised = True
-    # Delivery status (Limits 3): dashboard always shows the saved
-    # alert; email is not wired (not_configured, nothing sent); SMS
-    # is sent ONLY in mock mode — it records to sms_outbox.json and
-    # sends no real SMS. If SMS_PROVIDER is anything else, SMS is
-    # reported not_configured and nothing is sent. A failed SMS
-    # setup never stops the alert itself being saved.
+    # Delivery (Dec 2026, alert_notify.py): the saved alert is
+    # notified through the SHARED gate — mail to every
+    # health-authority user + SMS for Urgent — exactly like the
+    # v2 alert paths. Before this, email was "not wired"
+    # (not_configured, nothing sent) and SMS went only in mock
+    # mode via the old sms.py. A failed mail/SMS setup never
+    # stops the alert itself being saved.
+    # NOTE: nothing here auto-marks an alert as test data. The
+    # old code marked every alert TEST when an ingested CSV file
+    # existed; that file no longer exists (Postgres is the only
+    # store). Test weeks must be flagged by the loader / test
+    # flow that loads them — until then an alert is reported as
+    # real data, and test data must not be loaded into the live
+    # database.
     delivery_status = None
     if saved is not None:
-        alert_dict = dict(saved)
-        # NOTE: nothing here auto-marks an alert as test data. The
-        # old code marked every alert TEST when an ingested CSV file
-        # existed; that file no longer exists (Postgres is the only
-        # store). Test weeks must be flagged by the loader / test
-        # flow that loads them — until then an alert is reported as
-        # real data, and test data must not be loaded into the live
-        # database.
-        if SMS_PROVIDER == "mock":
-            delivery_status = send_alert_notifications(
-                alert=alert_dict, is_test=bool(alert_dict.get("is_test")))
-        else:
-            delivery_status = build_delivery_status(alert_dict, [])
-            delivery_status["channels"]["sms"]["note"] = (
-                f"SMS provider is {SMS_PROVIDER!r} — SMS is only sent "
-                "in mock mode from this build, so no SMS was sent. "
-                "See SMS-SETUP.md.")
+        # Level from the surge ratio, same multiples as the
+        # clinic rule: >= 5x the recent average -> Urgent,
+        # otherwise Warning (it already crossed the 2x rule).
+        _ratio = (float(saved.get("forecast_cases") or 0)
+                  / recent_avg) if recent_avg else 99.0
+        _level = "Urgent" if _ratio >= 5 else "Warning"
+        _v2_alert = {
+            "id": saved.get("id"),
+            "district_name": saved.get("district") or state,
+            "state_ut": state, "disease": disease,
+            "period_start": str(saved.get("alert_date")),
+            "period_end": str(saved.get("alert_date")),
+            "level": _level, "status": "new",
+            "plain_reason": saved.get("reason") or saved.get("message", ""),
+            "counts_json": {"cases_today": saved.get("forecast_cases"),
+                            "threshold": saved.get("threshold")},
+            "data_dates": str(saved.get("alert_date")),
+            "source": "legacy", "is_test": bool(saved.get("is_test")),
+        }
+        from alert_notify import legacy_delivery_status, notify_alert
+        _user_store = None
+        try:
+            _user_store = _PostgresUserStore(os.environ.get("DATABASE_URL", ""))
+        except Exception:
+            _user_store = None
+        _notification = notify_alert(
+            _v2_alert, user_store=_user_store,
+            outbox=globals().get("_alert_outbox"),
+            config=globals().get("_sending_config"))
+        delivery_status = legacy_delivery_status(_v2_alert, _notification)
     else:
         delivery_status = {
             "alert_id": None, "state": state, "disease": disease,
@@ -731,8 +752,7 @@ def check_alert(
                 "dashboard": {"status": "sent",
                               "note": "No alert raised, nothing to deliver."},
                 "email": {"status": "not_configured",
-                          "note": "Email alerts are not wired in yet — "
-                                  "no email is sent by this server."},
+                          "note": "No alert raised, so no email was sent."},
                 "sms": {"status": "not_configured",
                         "note": "No alert raised, so no SMS was sent."},
             },
@@ -947,18 +967,53 @@ if _V2_AVAILABLE:
         def __getattr__(self, name):
             return getattr(self._get(), name)
 
+    def _health_authority_emails():
+        """Alert-email addresses of every health-authority user,
+        read live from the users table (see email_provider).
+        A failure here returns [] — the bed-alert path still
+        emails the district recipients, so a broken users lookup
+        never stops an alert."""
+        try:
+            from email_provider import get_alert_email_recipients as _ha
+            return _ha(user_store=_PostgresUserStore(
+                os.environ.get("DATABASE_URL", "")))
+        except Exception:  # noqa: BLE001 - alert must not depend on this
+            return []
+
+    class _LazyUserStore:
+        """Postgres user store that connects on first use, not at
+        import time — `import main` must still succeed when
+        DATABASE_URL is unset (the startup event is what refuses
+        to serve then). Only list_users() /
+        list_health_authority_emails() are used, by the alert
+        notifier, to resolve health-authority email recipients."""
+
+        def list_users(self):
+            return _PostgresUserStore(
+                os.environ.get("DATABASE_URL", "")).list_users()
+
+        def list_health_authority_emails(self):
+            return _PostgresUserStore(
+                os.environ.get("DATABASE_URL", "")).list_health_authority_emails()
+
+    _user_store = _LazyUserStore()
     app.include_router(
         _create_alerts_router(_LazyAlertStore(), _alert_outbox,
-                              _sending_config, caller_dep=_v2_caller))
+                              _sending_config, caller_dep=_v2_caller,
+                              user_store=_user_store))
     app.include_router(
         _create_bed_reports_router(
             _PostgresBedStore(os.environ.get("DATABASE_URL", "")),
             alert_store=_LazyAlertStore(), outbox=_alert_outbox,
-            config=_sending_config, caller_dep=_v2_caller))
+            config=_sending_config, caller_dep=_v2_caller,
+            health_authority_emails=_health_authority_emails))
     app.include_router(
         _make_clinic_router(
             _PostgresClinicStore(os.environ.get("DATABASE_URL", "")),
-            publish=_event_bus.publish))
+            publish=_event_bus.publish,
+            db_url=os.environ.get("DATABASE_URL", ""),
+            alert_store=_LazyAlertStore(), outbox=_alert_outbox,
+            config=_sending_config, user_store=_user_store))
     app.include_router(_make_events_router(_event_bus))
     # Title-fulfilment endpoints (26 Dec 2026): syndromes,
     # syndromic trends, outbreak timeline, forecast reasons.
@@ -991,6 +1046,14 @@ if _V2_AVAILABLE:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         return {"access_token": token, "token_type": "bearer", "user": public}
 
+    @app.get("/auth/v2/users")
+    def auth_v2_list_users(caller: dict = Depends(_auth_require_role("admin"))):
+        """List users (public fields only, never password hashes).
+        Admin only. Added Dec 2026 so the Admin screen can show
+        real accounts instead of saying no endpoint exists."""
+        store = _PostgresUserStore(os.environ.get("DATABASE_URL", ""))
+        return {"users": store.list_users(), "count": store.count_users()}
+
     @app.post("/auth/v2/register", status_code=201)
     def auth_v2_register(body: _RegisterIn,
                          caller: dict = Depends(_auth_require_role("admin"))):
@@ -1013,6 +1076,74 @@ if _V2_AVAILABLE:
         return {"id": user.id, "email": user.email, "name": user.name,
                 "role": user.role, "district": user.district,
                 "state_ut": user.state_ut}
+
+    class _UserUpdateIn(BaseModel):
+        role: str | None = None
+        district: str | None = None
+        state_ut: str | None = None
+        active: bool | None = None
+        email_opt_out: bool | None = None
+
+    @app.put("/auth/v2/users/{email}")
+    def auth_v2_update_user(email: str, body: _UserUpdateIn,
+                            caller: dict = Depends(_auth_require_role("admin"))):
+        """Update a user (admin only): role, scope, active flag,
+        or alert-email opt-out. A role change takes effect on the
+        NEXT alert — changing a role to viewer stops alert emails,
+        changing it to a health-authority role starts them — because
+        recipients are computed at send time from the users table.
+        Opting out stops alert emails only; it never deactivates
+        the account."""
+        store = _PostgresUserStore(os.environ.get("DATABASE_URL", ""))
+        try:
+            updated = store.update_user(
+                email, role=body.role, district=body.district,
+                state_ut=body.state_ut, active=body.active,
+                email_opt_out=body.email_opt_out)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return updated
+
+    @app.post("/auth/v2/users/{email}/email-opt-out")
+    def auth_v2_user_email_opt_out(email: str, body: _UserUpdateIn,
+                                   caller: dict = Depends(_auth_require_role("admin"))):
+        """Opt a user out of (or back into) alert emails. Admin
+        only. ``{"email_opt_out": true}`` stops alert emails for
+        that user from the next alert onwards; false turns them
+        back on. The account stays active either way."""
+        store = _PostgresUserStore(os.environ.get("DATABASE_URL", ""))
+        opted_out = True if body.email_opt_out is None else body.email_opt_out
+        try:
+            return store.set_email_opt_out(email, opted_out)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/auth/v2/alert-recipients")
+    def auth_v2_alert_recipients(caller: dict = Depends(_auth_require_role("admin"))):
+        """Who gets alert emails right now (admin only): every
+        health-authority user, plus the ALERT_EMAIL_TO admin copy.
+        Addresses are MASKED here (v***@gmail.com) — the full list
+        is never shown in an API response. Count + roles + who was
+        skipped and why are included, so an admin can check the
+        list is right before an alert goes out."""
+        from email_provider import (
+            mask_email as _mask_email,
+            resolve_health_authority_email_recipients as _resolve,
+        )
+        store = _PostgresUserStore(os.environ.get("DATABASE_URL", ""))
+        env_copy = (os.environ.get("ALERT_EMAIL_TO") or "").strip()
+        recipients, skipped = _resolve(
+            store.list_users(),
+            extra_emails=[env_copy] if env_copy else None)
+        return {"recipient_count": len(recipients),
+                "recipients_masked": [_mask_email(r) for r in recipients],
+                "roles": ["admin", "state_officer", "district_officer",
+                          "clinic_staff"],
+                "skipped": skipped,
+                "env_admin_copy": _mask_email(env_copy) if env_copy else None,
+                "note": ("Anyone who joins with a health-authority role gets "
+                         "alert emails from the next alert onwards. viewer never "
+                         "gets them; inactive accounts and opted-out users do not.")}
 
     @app.get("/health")
     def health_check():
@@ -1244,13 +1375,31 @@ if _V2_AVAILABLE:
                  "model": "hgb_outbreak_prob_v1"},
                 key, "forecast", is_test=False,
                 actor=caller.get("email", "admin"))
+            # Notify ONLY newly created alerts (Dec 2026,
+            # alert_notify.py): a repeat check updates the open
+            # alert without re-notifying. Before this, forecast
+            # alerts were created and returned with NOTHING
+            # notified at all. Shared gate: mail to every
+            # health-authority user + SMS for Urgent (forecast
+            # template — a probability, not a case count).
+            notification = None
+            if was_created:
+                from alert_notify import notify_alert as _notify
+                notification = _notify(
+                    alert, user_store=_PostgresUserStore(
+                        os.environ.get("DATABASE_URL", "")),
+                    outbox=_alert_outbox, config=_sending_config)
             created.append({"id": alert["id"], "district": r.district,
                             "disease": r.disease, "level": ev["level"],
-                            "probability": round(p, 4), "created": was_created})
+                            "probability": round(p, 4), "created": was_created,
+                            "notifications": notification})
         return {"as_of_date": key, "threshold": threshold,
                 "checked": len(created), "alerts": created,
                 "note": ("Forecast alerts are real-data alerts; sending "
-                         "stays in test mode unless live SMS/email is configured.")}
+                         "stays in test mode unless live SMS/email is configured. "
+                         "Newly created alerts are notified (mail to every "
+                         "health-authority user, SMS for Urgent); a repeat "
+                         "check updates the open alert without re-notifying.")}
 
     @app.get("/api/v2/risk-map")
     def risk_map(disease: str | None = None, week: str | None = None):

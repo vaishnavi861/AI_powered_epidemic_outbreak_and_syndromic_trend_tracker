@@ -270,6 +270,37 @@ export interface LoginResponse {
   role: string
 }
 
+interface LoginV2Response {
+  access_token: string
+  token_type: string
+  user: {
+    email: string
+    name?: string
+    role: string
+    district?: string | null
+    state_ut?: string | null
+  }
+}
+
+export interface AdminUserRow {
+  id: number
+  email: string
+  name: string
+  role: string
+  district?: string | null
+  state_ut?: string | null
+  active: boolean
+}
+
+export interface RegisterUserInput {
+  email: string
+  name: string
+  password: string
+  role: string
+  district?: string | null
+  state_ut?: string | null
+}
+
 // --- Login token (localStorage; the backend JWT, 8h) -----------------
 // Stored only in the browser. Write calls (ingest, alert check, lab
 // submit) send it as a Bearer token; GET calls stay public.
@@ -441,9 +472,36 @@ export const api = {
   districts: (state: string, disease: string) =>
     getJson<DistrictTotal[]>(`/districts${q({ state, disease })}`),
   nipahClusters: () => getJson<NipahCluster[]>('/nipah/clusters'),
-  login: (username: string, password: string) =>
-    postJson<LoginResponse>('/auth/login', { username, password }),
+  /** Sign in. The real admin accounts live in Postgres
+   *  (scripts/create_admin.py -> POST /auth/v2/login, email +
+   *  password), so v2 is tried first. The legacy JSON-store
+   *  /auth/login is kept only as a fallback for accounts created
+   *  before the Postgres move; a wrong password on both surfaces
+   *  as one clear "Incorrect email or password." */
+  login: async (email: string, password: string): Promise<LoginResponse> => {
+    try {
+      const v2 = await postJson<LoginV2Response>('/auth/v2/login', { email, password })
+      return {
+        access_token: v2.access_token,
+        token_type: v2.token_type,
+        username: v2.user.email,
+        role: v2.user.role,
+      }
+    } catch (e) {
+      if (e instanceof BackendError && e.status !== 401 && e.status !== 403) throw e
+      try {
+        return await postJson<LoginResponse>('/auth/login', { username: email, password })
+      } catch {
+        throw new BackendError(401, 'Incorrect email or password.')
+      }
+    }
+  },
   me: () => getJson<AuthUser>('/auth/me'),
+  /** Admin user management (GET /auth/v2/users, POST
+   *  /auth/v2/register — admin only). */
+  listUsers: () => getJson<{ users: AdminUserRow[]; count: number }>('/auth/v2/users'),
+  registerUser: (body: RegisterUserInput) =>
+    postJson<AdminUserRow>('/auth/v2/register', body),
   labResults: (district?: string, disease?: string) =>
     getJson<{ count: number; results: LabResult[] }>(
       `/lab-results${q({ ...(district ? { district } : {}), ...(disease ? { disease } : {}) })}`,
@@ -455,12 +513,12 @@ export const api = {
       `/forecast/thin${q({ state, disease })}`,
     ),
   dataStatus: () => getJson<DataStatus>('/data-status'),
-  ingest: async (file: File): Promise<IngestResult> => {
+  ingest: async (file: File, isTest = false): Promise<IngestResult> => {
     const form = new FormData()
     form.append('file', file)
     let res: Response
     try {
-      res = await fetch(`${API_BASE}/ingest`, {
+      res = await fetch(`${API_BASE}/ingest${isTest ? '?is_test=true' : ''}`, {
         method: 'POST',
         headers: authHeaders(),
         body: form,
@@ -557,7 +615,7 @@ export interface AlertV2 {
   threshold: number
   message: string
   reason?: string | null
-  status?: 'active' | 'acknowledged' | 'closed'
+  status?: 'active' | 'acknowledged' | 'investigating' | 'closed'
   delivery?: DeliveryStatus | null
   /** Bed alerts (disease "Beds"): the numbers behind the message. */
   beds?: {
@@ -615,10 +673,13 @@ function toAlertV2(a: AlertOutRaw): AlertV2 {
         }
       : null
   // Server statuses (alerts_engine.py): new, acknowledged,
-  // investigating, closed, false_alarm. New and investigating are
-  // both "active" in the UI; a false alarm is closed.
+  // investigating, closed, false_alarm. New is "active" in the
+  // UI; investigating is its own status (it used to collapse
+  // into "active", so Investigate looked like it did nothing);
+  // a false alarm is closed.
   const status =
     a.status === 'acknowledged' ? 'acknowledged'
+    : a.status === 'investigating' ? 'investigating'
     : a.status === 'closed' || a.status === 'false_alarm' ? 'closed'
     : 'active'
   return {
@@ -648,12 +709,20 @@ export interface ClinicReportInput {
   cases: number
   deaths: number
   notes?: string
+  /** TEST by default: a report filed from this form is labelled
+   *  TEST and never appears in live views unless unticked. */
+  is_test?: boolean
 }
 
 export interface ClinicReportResult {
   id: number | string
   received_at: string
   status: string
+  is_test?: boolean
+  facility_id_resolved?: number
+  facility?: string
+  district?: string
+  state?: string
 }
 
 export interface HospitalBed {
@@ -755,8 +824,12 @@ export const apiV2 = {
     )
     return list.map(toAlertV2)
   },
+  /** File a clinic report from the human form
+   *  (POST /clinic/reports/form). The old /clinic/reports
+   *  endpoint needs facility_id / report_date / client_uuid,
+   *  which the form never had — every submit failed 422. */
   submitClinicReport: (body: ClinicReportInput) =>
-    postJson<ClinicReportResult>('/clinic/reports', body),
+    postJson<ClinicReportResult>('/clinic/reports/form', body),
   bedsV2: (state: string, district?: string, includeTest = false) =>
     getJson<BedsV2Response>(
       `/api/v2/beds${q({ state, ...(district ? { district } : {}), ...(includeTest ? { include_test: 'true' } : {}) })}`,

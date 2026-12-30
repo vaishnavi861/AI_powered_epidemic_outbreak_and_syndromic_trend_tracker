@@ -412,6 +412,31 @@ def get_user_store(path=None):
 # FastAPI routes + dependencies (lazy import — core works without FastAPI)
 # ---------------------------------------------------------------------------
 
+def _postgres_public_user(email):
+    """Fallback lookup in the Postgres users table (auth_users.py).
+
+    Accounts created by scripts/create_admin.py live in Postgres,
+    not in users.json — but the legacy-guarded write endpoints
+    (POST /ingest, /alerts/check, /lab-results) authenticate
+    through this module. Without this fallback a real Postgres
+    admin could log in (via /auth/v2/login) yet get 401 "User no
+    longer exists" on every write. Returns the legacy-shaped
+    public user dict, or None when there is no such account (or
+    no DATABASE_URL to check). Never raises: a failed lookup is
+    the same as "no such user" to the caller.
+    """
+    try:
+        from auth_users import PostgresUserStore
+        user = PostgresUserStore().get_by_email(email)
+    except Exception:
+        return None
+    if user is None:
+        return None
+    return {"username": user.email, "role": user.role,
+            "state": user.state_ut, "district": user.district,
+            "full_name": user.name}
+
+
 def _get_current_user(store=None):
     """Build the FastAPI dependency that reads the Bearer token.
 
@@ -434,6 +459,10 @@ def _get_current_user(store=None):
         except ValueError as exc:
             raise HTTPException(status_code=401, detail=str(exc))
         user = (store or get_user_store()).public_user(payload["sub"])
+        if user is None:
+            # Postgres admin (scripts/create_admin.py) — see
+            # _postgres_public_user above.
+            user = _postgres_public_user(payload["sub"])
         if user is None:
             raise HTTPException(status_code=401,
                                 detail="User no longer exists — log in again.")

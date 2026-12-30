@@ -17,13 +17,20 @@ Two providers, one interface
   it is installed; otherwise a documented ``urllib`` HTTP client
   against the Twilio Messages REST API (same credentials, same
   endpoint, no extra dependency).
+* ``GupshupSmsProvider`` — real sending via Gupshup (Indian,
+  DLT-native). Reads ``GUPSHUP_USERID`` and ``GUPSHUP_PASSWORD``
+  from the environment / ``.env``. One HTTPS GET to the
+  Gupshup Enterprise SMS API, no extra dependency. See
+  ``sms_provider.GupshupProvider`` for the DLT notes — the same
+  rules apply here.
 
 Switching providers
 -------------------
-Set ``SMS_PROVIDER=mock`` (default) or ``SMS_PROVIDER=twilio`` in
-``.env``. Anything else raises ``ValueError`` at provider creation
-— silently falling back to mock while the operator thinks Twilio
-is live would hide a failure.
+Set ``SMS_PROVIDER=mock`` (default) or ``SMS_PROVIDER=twilio``
+or ``SMS_PROVIDER=gupshup`` in ``.env``. Anything else raises
+``ValueError`` at provider creation — silently falling back to
+mock while the operator thinks a real provider is live would
+hide a failure.
 
 How POST /alerts/check should call it (for the integrator)
 ----------------------------------------------------------
@@ -413,7 +420,7 @@ def get_provider(name=None):
     """Build the provider named by ``SMS_PROVIDER`` (default: mock).
 
     Raises ``ValueError`` for an unknown name and ``RuntimeError``
-    when ``twilio`` is asked for but not configured — both are
+    when a real provider is asked for but not configured — both are
     meant to be caught by the caller and shown as
     "SMS: not configured" / "SMS: failed", never swallowed.
     """
@@ -422,9 +429,109 @@ def get_provider(name=None):
         return MockSmsProvider()
     if name == "twilio":
         return TwilioSmsProvider()
+    if name == "gupshup":
+        return GupshupSmsProvider()
     raise ValueError(
-        f"Unknown SMS_PROVIDER {name!r}: use 'mock' or 'twilio'."
+        f"Unknown SMS_PROVIDER {name!r}: use 'mock', 'twilio' or 'gupshup'."
     )
+
+
+class GupshupSmsProvider:
+    """Real provider via Gupshup (Indian, DLT-native).
+
+    Credentials come from the environment only:
+    ``GUPSHUP_USERID`` and ``GUPSHUP_PASSWORD``. Optional DLT
+    values: ``GUPSHUP_PRINCIPAL_ENTITY_ID`` and the DLT template
+    ids (``GUPSHUP_DLT_TEMPLATE_ID_WARNING`` / ``_URGENT``, or
+    the MSG91 template ids). One HTTPS GET to
+    ``enterprise.smsgupshup.com/GatewayAPI/rest`` — no SDK.
+    Success is ``success | <message-id>``; ``error | 102 | ...``
+    means bad user ID / password. Missing credentials raise
+    ``RuntimeError`` (not configured). Network failures return a
+    failed record, never a raise.
+    """
+
+    name = "gupshup"
+
+    def __init__(self, userid=None, password=None, principal_entity_id=None):
+        _load_dotenv()
+        self.userid = userid or os.environ.get("GUPSHUP_USERID")
+        self.password = password or os.environ.get("GUPSHUP_PASSWORD")
+        self.principal_entity_id = (
+            principal_entity_id or os.environ.get("GUPSHUP_PRINCIPAL_ENTITY_ID"))
+        missing = [k for k, v in {
+            "GUPSHUP_USERID": self.userid,
+            "GUPSHUP_PASSWORD": self.password,
+        }.items() if not v]
+        if missing:
+            raise RuntimeError(
+                "Gupshup is not configured: missing " + ", ".join(missing)
+                + ". Set them in build/backend/.env (see .env.example "
+                "and SMS-SETUP.md) or keep SMS_PROVIDER=mock. "
+                "No SMS was sent."
+            )
+
+    def send(self, to, body):
+        to = _validate_to(to)
+        params = {
+            "method": "SendMessage",
+            "send_to": to.replace("+", ""),
+            "msg": body,
+            "msg_type": "TEXT",
+            "userid": self.userid,
+            "auth_scheme": "plain",
+            "password": self.password,
+            "v": "1.1",
+            "format": "text",
+        }
+        sender = os.environ.get("SMS_SENDER_ID")
+        if sender:
+            params["mask"] = sender
+        if self.principal_entity_id:
+            params["principalEntityId"] = self.principal_entity_id
+        url = ("https://enterprise.smsgupshup.com/GatewayAPI/rest?"
+               + urllib.parse.urlencode(params))
+        req = urllib.request.Request(url, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                text = resp.read().decode(errors="replace").strip()
+            parts = [p.strip() for p in text.split("|")]
+            if parts and parts[0].lower() == "success":
+                return {
+                    "id": parts[1] if len(parts) > 1 else None,
+                    "to": to, "body": body, "status": "sent",
+                    "provider": "gupshup",
+                    "message_id": parts[1] if len(parts) > 1 else None,
+                    "mock_id": None, "sent_at": _utc_now_iso(),
+                    "note": "Sent via Gupshup.",
+                }
+            err = f"Gupshup rejected the message: {text[:300]}"
+            if "102" in text:
+                err += (" — Gupshup error 102: authentication failed. "
+                        "Check GUPSHUP_USERID / GUPSHUP_PASSWORD.")
+            return {
+                "id": None, "to": to, "body": body, "status": "failed",
+                "provider": "gupshup", "message_id": None, "mock_id": None,
+                "sent_at": _utc_now_iso(), "error": err,
+                "note": "Gupshup rejected the message — see error.",
+            }
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")
+            return {
+                "id": None, "to": to, "body": body, "status": "failed",
+                "provider": "gupshup", "message_id": None, "mock_id": None,
+                "sent_at": _utc_now_iso(),
+                "error": f"HTTP {exc.code}: {detail[:300]}",
+                "note": "Gupshup rejected the message — see error.",
+            }
+        except Exception as exc:
+            return {
+                "id": None, "to": to, "body": body, "status": "failed",
+                "provider": "gupshup", "message_id": None, "mock_id": None,
+                "sent_at": _utc_now_iso(),
+                "error": f"Network error calling Gupshup: {exc}",
+                "note": "Gupshup could not be reached — see error.",
+            }
 
 
 def send_sms(to, body, provider=None):

@@ -41,6 +41,12 @@ CHECKS = [
     ("EPIDEMIC_ENV", "setting", False, "development or production"),
     ("PHONE_ENCRYPTION_KEY", "secret", False,
      "optional — without it phone numbers are stored as NULL"),
+    ("TELEGRAM_TEST_MODE", "flag", False,
+     "true = nothing sent, logged only (safe default)"),
+    ("TELEGRAM_BOT_TOKEN", "secret", False,
+     "Telegram bot token from @BotFather (free phone channel)"),
+    ("TELEGRAM_CHAT_IDS", "secret", False,
+     "Telegram chat ids that get alert messages (shown as count only)"),
     ("SMS_PROVIDER", "setting", False, "msg91, twilio or mock"),
     ("SMS_TEST_MODE", "flag", False,
      "true = nothing sent, logged only (safe default)"),
@@ -186,11 +192,15 @@ def main():
 
     sms_test = _is_true(values.get("SMS_TEST_MODE", "true"))
     email_test = _is_true(values.get("EMAIL_TEST_MODE", "true"))
+    telegram_test = _is_true(values.get("TELEGRAM_TEST_MODE", "true"))
+    telegram_live_ready = bool(values.get("TELEGRAM_BOT_TOKEN")
+                               and values.get("TELEGRAM_CHAT_IDS"))
     sms_live_ready = bool(values.get("MSG91_AUTH_KEY") or values.get("TWILIO_AUTH_TOKEN"))
     email_live_ready = bool(values.get("SMTP_HOST") and values.get("SMTP_USER")
                             and values.get("SMTP_PASSWORD"))
     print("--- Summary ---")
-    print(f"  SMS:  {'TEST MODE — nothing is sent (safe)' if sms_test else ('LIVE-READY' if sms_live_ready else 'LIVE requested but NO provider credentials — stays in test mode')}")
+    print(f"  Telegram (free, default phone channel): {'TEST MODE — nothing is sent (safe)' if telegram_test else ('LIVE-READY' if telegram_live_ready else 'LIVE requested but NO bot token / chat ids — stays in test mode')}")
+    print(f"  SMS (paid fallback, only when no Telegram token):  {'TEST MODE — nothing is sent (safe)' if sms_test else ('LIVE-READY' if sms_live_ready else 'LIVE requested but NO provider credentials — stays in test mode')}")
     print(f"  Email: {'TEST MODE — nothing is sent (safe)' if email_test else ('LIVE-READY' if email_live_ready else 'LIVE requested but SMTP is incomplete — stays in test mode')}")
     if core_ok:
         print("  Core: READY — database URL + JWT secret are set.")

@@ -1,11 +1,9 @@
 // HeroCard — the shared header style for the tracker: one black
 // rounded card on a white flowing background, an outlined pill label
 // on the left, a big bold white title with one short line of plain
-// text, and the project's own virus motif on the right. In dark
-// theme the card is near-black with a faint border, on the dark
-// flowing background — same idea, inverted sensibly.
+// text, and the red 3D virus image at the top-right corner, partly
+// cropped by the card edge — as in the reference UI.
 import { Badge } from './ui/badge'
-import VirusMotif from './VirusMotif'
 import WaveBackground from './WaveBackground'
 
 export default function HeroCard({
@@ -38,13 +36,16 @@ export default function HeroCard({
           <Badge variant="outline" className="border-white/40 bg-white/10 text-white">
             {pill}
           </Badge>
-          <h1 className="mt-2 text-xl font-bold leading-tight text-white sm:text-2xl">{title}</h1>
+          <h1 className="font-display mt-2 text-xl font-bold leading-tight text-white sm:text-3xl">{title}</h1>
           {text && <p className="mt-1 max-w-prose text-sm text-white/80">{text}</p>}
         </div>
         {motif && (
-          <div className="relative hidden shrink-0 sm:block" aria-hidden="true">
-            <VirusMotif size={96} />
-            <VirusMotif size={40} className="absolute -bottom-2 -left-4 opacity-80" />
+          <div className="relative shrink-0" aria-hidden="true">
+            <img
+              src="/virus-red.png"
+              alt=""
+              className="-mr-8 -mt-6 h-24 w-24 max-w-none object-contain sm:-mr-12 sm:-mt-8 sm:h-44 sm:w-44"
+            />
           </div>
         )}
       </div>

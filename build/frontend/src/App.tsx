@@ -1,11 +1,13 @@
-// Stage 5 — map-first command screen. Screens: Home (map), Report,
-// Alerts, Admin, About the data. Simple state-based routing; no
-// router dependency. Light and dark themes via a toggle.
-// Sign-in is a shadcn Dialog; toasts come from sonner.
+// App shell — reference layout (28 Dec 2026): top bar with the
+// Epidemic Tracker logo, eight nav items (Dashboard first), a
+// search box and a "Data week" chip; the active nav item is a black
+// pill. Screens: Dashboard, Map (Home), Report, Alerts, Outbreaks,
+// Syndromes, Admin, Upload & Forecast. Sign-in is a shadcn Dialog;
+// toasts come from sonner. Frontend only — no API change.
 import { useEffect, useState } from 'react'
-import { Moon, Sun } from 'lucide-react'
+import { Moon, Search, Sun } from 'lucide-react'
 import { toast } from 'sonner'
-import { api, clearLogin, getStoredUser, saveLogin, type AuthUser } from './api'
+import { api, apiV2, clearLogin, fmtDate, getStoredUser, saveLogin, type AuthUser } from './api'
 import { useTheme } from './lib/theme'
 import { Button } from './components/ui/button'
 import { Input } from './components/ui/input'
@@ -19,32 +21,38 @@ import {
   DialogTrigger,
 } from './components/ui/dialog'
 import { Alert, AlertDescription } from './components/ui/alert'
-import VirusMotif from './components/VirusMotif'
+import Dashboard from './screens/Dashboard'
 import Home from './screens/Home'
 import Report from './screens/Report'
 import Alerts from './screens/Alerts'
 import Admin from './screens/Admin'
-import About from './screens/About'
 import Outbreaks from './screens/Outbreaks'
 import Syndromes from './screens/Syndromes'
+import UploadForecast from './screens/UploadForecast'
 
-type Screen = 'home' | 'report' | 'alerts' | 'admin' | 'about' | 'outbreaks' | 'syndromes'
+type Screen =
+  | 'dashboard'
+  | 'home'
+  | 'report'
+  | 'alerts'
+  | 'admin'
+  | 'outbreaks'
+  | 'syndromes'
+  | 'upload'
 
-const NAV: { id: Screen; label: string; shortLabel?: string }[] = [
+const NAV: { id: Screen; label: string }[] = [
+  { id: 'dashboard', label: 'Dashboard' },
   { id: 'home', label: 'Map' },
   { id: 'report', label: 'Report' },
   { id: 'alerts', label: 'Alerts' },
-  { id: 'outbreaks', label: 'Outbreaks', shortLabel: 'Outbreaks' },
-  { id: 'syndromes', label: 'Syndromes', shortLabel: 'Syndromes' },
+  { id: 'outbreaks', label: 'Outbreaks' },
+  { id: 'syndromes', label: 'Syndromes' },
   { id: 'admin', label: 'Admin' },
-  // "About the data" is too wide for a 360px nav row, so below the sm
-  // breakpoint it shows the short label "About" and the full label
-  // returns at sm and up. Seven items scroll horizontally at 360px.
-  { id: 'about', label: 'About the data', shortLabel: 'About' },
+  { id: 'upload', label: 'Upload & Forecast' },
 ]
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('home')
+  const [screen, setScreen] = useState<Screen>('dashboard')
   const { theme, toggle } = useTheme()
   const [user, setUser] = useState<AuthUser | null>(() => getStoredUser())
   const [loginOpen, setLoginOpen] = useState(false)
@@ -52,12 +60,26 @@ export default function App() {
   const [password, setPassword] = useState('')
   const [loginMsg, setLoginMsg] = useState<string | null>(null)
   const [backendDown, setBackendDown] = useState(false)
+  // "Data week" chip: the newest week in the risk feed (13 Jun 2022
+  // today), never a hardcoded date once the backend answers.
+  const [dataWeek, setDataWeek] = useState('13 Jun 2022')
+  // Header search: typed text, sent to the Map on submit.
+  const [query, setQuery] = useState('')
+  const [mapSearch, setMapSearch] = useState<{ text: string; nonce: number } | null>(null)
 
   useEffect(() => {
     api
       .health()
       .then(() => setBackendDown(false))
       .catch(() => setBackendDown(true))
+    apiV2
+      .riskMap('Dengue')
+      .then((r) => {
+        if (r.week) setDataWeek(fmtDate(r.week))
+      })
+      .catch(() => {
+        /* chip keeps its fallback week */
+      })
   }, [])
 
   const doLogin = async () => {
@@ -79,22 +101,61 @@ export default function App() {
     toast('Signed out.')
   }
 
+  const submitSearch = (e: React.FormEvent) => {
+    e.preventDefault()
+    const text = query.trim()
+    if (!text) return
+    setMapSearch({ text, nonce: Date.now() })
+    setScreen('home')
+  }
+
+  const go = (s: Screen) => setScreen(s)
+
   return (
     <div className="flex h-full flex-col bg-[var(--bg)] text-ink">
       <Toaster theme={theme} />
-      {/* Header wraps cleanly at 360px: title row, then nav (one row,
-          all five items visible — "About" is the short label below sm),
-          then actions. */}
+      {/* Header: logo + title, search, data-week chip, sign-in/theme.
+          Nav below it wraps to two rows at 360px so nothing is cut. */}
       <header className="border-b border-line bg-surface px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="mr-1 min-w-0 flex-1">
-            <h1 className="truncate text-sm font-bold text-ink sm:text-base">
-              Epidemic Outbreak &amp; Syndromic Trend Tracker
-            </h1>
-            <p className="hidden text-xs text-muted-foreground sm:block">
-              District command screen · IDSP data 2009–2022
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => go('dashboard')}
+            className="flex min-w-0 items-center gap-2"
+            aria-label="Epidemic Tracker — go to Dashboard"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black text-white">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z"
+                  stroke="#34d399"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M7 12h2l1.5-3 2 5L14 12h3"
+                  stroke="#34d399"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <span className="truncate text-base font-bold text-ink">Epidemic Tracker</span>
+          </button>
+          <form onSubmit={submitSearch} className="relative min-w-40 flex-1 sm:max-w-xs" role="search">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search states, districts..."
+              aria-label="Search states, districts"
+              className="rounded-full pl-8"
+            />
+          </form>
+          <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-ink-soft">
+            Data week: {dataWeek}
+          </span>
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
@@ -129,16 +190,23 @@ export default function App() {
                         Officers and admins sign in to report cases and act on alerts.
                       </DialogDescription>
                     </div>
-                    <VirusMotif size={56} className="shrink-0" />
+                    <img
+                      src="/virus-red.png"
+                      alt=""
+                      aria-hidden="true"
+                      className="-mr-4 -mt-2 h-14 w-14 max-w-none shrink-0 object-contain"
+                    />
                   </div>
                   <div className="space-y-3 pt-1">
                     <div className="space-y-1.5">
-                      <Label htmlFor="login-username">Username</Label>
+                      <Label htmlFor="login-username">Email</Label>
                       <Input
                         id="login-username"
+                        type="email"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        autoComplete="username"
+                        autoComplete="email"
+                        placeholder="admin@example.in"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -162,34 +230,35 @@ export default function App() {
                     <Button onClick={() => void doLogin()} className="w-full">
                       Sign in
                     </Button>
+                    {/* Visible Cancel: the Dialog's built-in X sits
+                        over the black hero header above, dark icon on
+                        black, so it is effectively invisible. */}
+                    <Button variant="outline" onClick={() => setLoginOpen(false)} className="w-full">
+                      Cancel
+                    </Button>
                   </div>
                 </DialogContent>
               </Dialog>
             )}
           </div>
         </div>
-        <nav
-          className="mt-2 flex gap-1 overflow-x-auto pb-0.5"
-          aria-label="Main"
-        >
+        {/* Eight items, black pill for the active one; wraps to two
+            rows at 360px instead of scrolling sideways. */}
+        <nav className="mt-2 flex flex-wrap gap-1" aria-label="Main">
           {NAV.map((n) => (
-            <Button
+            <button
               key={n.id}
-              variant={screen === n.id ? 'default' : 'ghost'}
-              size="sm"
-              onClick={() => setScreen(n.id)}
+              type="button"
+              onClick={() => go(n.id)}
               aria-current={screen === n.id ? 'page' : undefined}
-              className="shrink-0"
+              className={
+                screen === n.id
+                  ? 'shrink-0 rounded-full bg-black px-3 py-1.5 text-sm font-medium text-white'
+                  : 'shrink-0 rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              }
             >
-              {n.shortLabel ? (
-                <>
-                  <span className="sm:hidden">{n.shortLabel}</span>
-                  <span className="hidden sm:inline">{n.label}</span>
-                </>
-              ) : (
-                n.label
-              )}
-            </Button>
+              {n.label}
+            </button>
           ))}
         </nav>
       </header>
@@ -202,7 +271,18 @@ export default function App() {
       )}
 
       <main className="min-h-0 flex-1 overflow-hidden">
-        {screen === 'home' && <Home user={user} goAlerts={() => setScreen('alerts')} />}
+        {screen === 'dashboard' && (
+          <div className="h-full overflow-y-auto">
+            <div className="mx-auto max-w-7xl px-4 py-4">
+              <Dashboard
+                onNavigate={(s) => go(s === 'map' ? 'home' : s)}
+              />
+            </div>
+          </div>
+        )}
+        {screen === 'home' && (
+          <Home user={user} goAlerts={() => setScreen('alerts')} searchRequest={mapSearch} />
+        )}
         {screen === 'report' && (
           <div className="h-full overflow-y-auto">
             <Report />
@@ -228,9 +308,11 @@ export default function App() {
             <Syndromes />
           </div>
         )}
-        {screen === 'about' && (
+        {screen === 'upload' && (
           <div className="h-full overflow-y-auto">
-            <About />
+            <div className="mx-auto w-full max-w-3xl px-4 py-4">
+              <UploadForecast />
+            </div>
           </div>
         )}
       </main>

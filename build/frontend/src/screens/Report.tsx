@@ -34,8 +34,13 @@ export default function Report() {
   })
   const [districts, setDistricts] = useState<string[]>([])
   const [status, setStatus] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
+  const [errors, setErrors] = useState<Record<string, string>>({})
   const [queue, setQueue] = useState<QueuedReport[]>(() => loadQueue())
   const [sending, setSending] = useState(false)
+  // TEST by default (Dec 2026 fix): a report filed from this form
+  // is labelled TEST and never appears in live views. Untick only
+  // for a real count from a real clinic.
+  const [isTest, setIsTest] = useState(true)
 
   // --- Report beds (migration 009): hospital-reported free beds.
   // Separate from case reports. TEST is on by default: a TEST
@@ -65,8 +70,22 @@ export default function Report() {
     setStatus(null)
     const cases = Number(form.cases)
     const deaths = Number(form.deaths || 0)
-    if (!form.reporter_name.trim() || !form.facility.trim() || !form.district || !form.week || Number.isNaN(cases) || cases < 0) {
-      setStatus({ tone: 'error', text: 'Fill in your name, facility, district, week and cases (0 or more).' })
+    // Inline, per-field errors — the old code showed one generic
+    // line, so a filer could not tell which field was wrong.
+    const errs: Record<string, string> = {}
+    if (!form.reporter_name.trim()) errs.reporter_name = 'Enter your name.'
+    if (!form.facility.trim()) errs.facility = 'Enter the facility / clinic name.'
+    if (!form.district) errs.district = 'Choose a district (or type one).'
+    if (!form.week) errs.week = 'Pick the Monday of the week.'
+    if (form.cases === '' || Number.isNaN(cases) || cases < 0)
+      errs.cases = 'Enter cases — 0 or more.'
+    if (form.deaths !== '' && (Number.isNaN(deaths) || deaths < 0))
+      errs.deaths = 'Enter deaths — 0 or more.'
+    if (!errs.cases && !errs.deaths && deaths > cases)
+      errs.deaths = 'Deaths cannot be more than cases.'
+    setErrors(errs)
+    if (Object.keys(errs).length > 0) {
+      setStatus({ tone: 'error', text: 'Fix the fields marked below, then send again.' })
       return
     }
     const body = {
@@ -79,12 +98,17 @@ export default function Report() {
       cases,
       deaths,
       notes: form.notes.trim() || undefined,
+      is_test: isTest,
     }
     setSending(true)
     try {
       const res = await apiV2.submitClinicReport(body)
-      setStatus({ tone: 'ok', text: `Report sent — reference ${res.id}.` })
-      toast.success(`Report sent — reference ${res.id}.`)
+      setStatus({
+        tone: 'ok',
+        text: `Report filed — reference ${res.id}. ${res.is_test ? 'TEST report: labelled TEST, not shown in live views.' : 'LIVE report.'}`,
+      })
+      toast.success(`Report filed — reference ${res.id}.`)
+      setErrors({})
       setForm({ ...form, cases: '', deaths: '', notes: '' })
     } catch (e) {
       // Endpoint not live yet, or no network: queue on this device.
@@ -94,7 +118,7 @@ export default function Report() {
         tone: 'warn',
         text: isNotAvailable(e)
           ? 'Report service not live yet — saved on this device as queued (not sent).'
-          : 'No connection — saved on this device as queued (not sent).',
+          : `Could not send (${e instanceof Error ? e.message : 'unknown error'}) — saved on this device as queued (not sent).`,
       })
     } finally {
       setSending(false)
@@ -195,6 +219,7 @@ export default function Report() {
               autoComplete="name"
               placeholder="e.g. A. Sharma"
             />
+            {errors.reporter_name && <p className="text-xs text-danger">{errors.reporter_name}</p>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="report-facility">Facility / clinic</Label>
@@ -204,6 +229,7 @@ export default function Report() {
               onChange={(e) => setForm({ ...form, facility: e.target.value })}
               placeholder="e.g. PHC, Warangal"
             />
+            {errors.facility && <p className="text-xs text-danger">{errors.facility}</p>}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -266,6 +292,7 @@ export default function Report() {
                 placeholder="District name"
               />
             )}
+            {errors.district && <p className="text-xs text-danger">{errors.district}</p>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="report-week">Week (Monday date)</Label>
@@ -275,6 +302,7 @@ export default function Report() {
               value={form.week}
               onChange={(e) => setForm({ ...form, week: e.target.value })}
             />
+            {errors.week && <p className="text-xs text-danger">{errors.week}</p>}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -288,6 +316,7 @@ export default function Report() {
                 onChange={(e) => setForm({ ...form, cases: e.target.value })}
                 placeholder="0"
               />
+              {errors.cases && <p className="text-xs text-danger">{errors.cases}</p>}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="report-deaths">Deaths</Label>
@@ -300,6 +329,7 @@ export default function Report() {
                 onChange={(e) => setForm({ ...form, deaths: e.target.value })}
                 placeholder="0"
               />
+              {errors.deaths && <p className="text-xs text-danger">{errors.deaths}</p>}
             </div>
           </div>
           <div className="space-y-1.5">
@@ -311,6 +341,18 @@ export default function Report() {
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />
           </div>
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isTest}
+              onChange={(e) => setIsTest(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              This is a TEST report — labelled TEST, never shown in live views. Untick only for
+              a real count from a real clinic.
+            </span>
+          </label>
           <Button onClick={submit} disabled={sending} className="w-full">
             {sending ? 'Sending…' : 'Send report'}
           </Button>

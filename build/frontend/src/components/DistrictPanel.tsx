@@ -47,14 +47,16 @@ import {
 } from '../components/ui/sheet'
 import { Skeleton } from '../components/ui/skeleton'
 import RiskBadge from '../components/RiskBadge'
-import TrendSpark from './TrendSpark'
-import VirusMotif from './VirusMotif'
+import BarChart from './BarChart'
+import RiskDonut from './RiskDonut'
 
 interface Props {
   district: string
   state: string
   disease: string
   risk: DistrictRisk | null
+  /** All risk rows for this district's state, for the risk-zone pie. */
+  stateRisks?: DistrictRisk[]
   user: AuthUser | null
   onClose: () => void
 }
@@ -69,7 +71,39 @@ function nextAction(risk: DistrictRisk | null): string {
   return 'No data for this district — treat as unknown, not safe. Ask the district team to report.'
 }
 
-export default function DistrictPanel({ district, state, disease, risk, user, onClose }: Props) {
+// Plain words under the trend chart: total cases, direction, and
+// what the risk level means — so a non-field person can read it.
+function trendMeaning(
+  trend: TrendResponse,
+  level: string,
+  district: string,
+  disease: string,
+  isStateTrend = false,
+): string {
+  const weeks = trend.weeks ?? []
+  const total = trend.total_cases.toLocaleString('en-IN')
+  const n = trend.weeks_returned
+  let direction = ''
+  if (weeks.length >= 8) {
+    const last4 = weeks.slice(-4).reduce((s, w) => s + (w.cases ?? 0), 0)
+    const prev4 = weeks.slice(-8, -4).reduce((s, w) => s + (w.cases ?? 0), 0)
+    if (prev4 > 0 && last4 > prev4 * 1.2) direction = ' Cases are rising in the last few weeks.'
+    else if (prev4 > 0 && last4 < prev4 * 0.8) direction = ' Cases are falling in the last few weeks.'
+    else direction = ' Cases are roughly steady.'
+  }
+  const levelWord =
+    level === 'high'
+      ? ' This district needs attention now.'
+      : level === 'watch'
+        ? ' Keep watching this district.'
+        : level === 'low'
+          ? ' No action needed beyond routine checks.'
+          : ' No data here means unknown, not safe.'
+  const where = isStateTrend ? `${district}'s state` : district
+  return `What does this mean? ${where} reported ${total} ${disease} cases in the last ${n} ${n === 1 ? 'week' : 'weeks'}.${direction}${levelWord}`
+}
+
+export default function DistrictPanel({ district, state, disease, risk, stateRisks, user, onClose }: Props) {
   const [trend, setTrend] = useState<TrendResponse | null>(null)
   const [trendError, setTrendError] = useState<string | null>(null)
   // State trend shown ONLY when the district trend is missing, and
@@ -167,7 +201,7 @@ export default function DistrictPanel({ district, state, disease, risk, user, on
       <SheetContent
         side="right"
         aria-label={`Details for ${district} district`}
-        className="flex w-full flex-col gap-0 overflow-hidden border-l-0 border-t p-0 inset-x-0 bottom-0 top-auto h-[70vh] sm:inset-y-0 sm:bottom-auto sm:left-auto sm:right-0 sm:top-0 sm:h-full sm:w-[380px] sm:max-w-[380px] sm:border-l sm:border-t-0"
+        className="flex w-full flex-col gap-0 overflow-hidden border-l-0 border-t p-0 inset-x-0 bottom-0 top-auto h-[70vh] sm:inset-y-0 sm:bottom-auto sm:left-auto sm:right-0 sm:top-0 sm:h-full sm:w-[680px] sm:max-w-[92vw] sm:border-l sm:border-t-0"
       >
         {/* Black hero header: district, pill, short line, motif. */}
         <div className="hero-card relative flex items-start gap-3 overflow-hidden px-5 py-4">
@@ -180,12 +214,62 @@ export default function DistrictPanel({ district, state, disease, risk, user, on
               <RiskBadge level={level} />
               <span className="text-xs text-white/70">{RISK_META[level].label}</span>
             </div>
+            {/* Visible Close: the Sheet's built-in X (top-right) is a
+                dark icon over this black header, so it is effectively
+                invisible — this button is the close control a user
+                can actually see. Esc also closes (Radix). */}
+            <div className="mt-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onClose}
+                className="h-7 border-white/40 bg-white/10 px-2 text-xs text-white hover:bg-white/20 hover:text-white"
+              >
+                Close panel ✕
+              </Button>
+            </div>
           </div>
-          <VirusMotif size={64} className="shrink-0" />
+          <img
+            src="/virus-red.png"
+            alt=""
+            aria-hidden="true"
+            className="-mr-8 -mt-4 h-28 w-28 max-w-none shrink-0 object-contain sm:-mr-10 sm:h-40 sm:w-40"
+          />
         </div>
 
         <div className="thin-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4">
           {risk?.reason && <p className="text-sm text-ink-soft">{risk.reason}</p>}
+          {/* Four stat cards — reference district-panel layout. */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl bg-white p-3 shadow-sm">
+              <p className="text-sm font-bold text-ink">{RISK_META[level].text}</p>
+              <p className="text-xs text-muted-foreground">Risk level</p>
+            </div>
+            <div className="rounded-2xl bg-white p-3 shadow-sm">
+              <p className="text-sm font-bold text-ink">
+                {(trend ?? stateTrend)
+                  ? `${(trend ?? stateTrend)!.total_cases.toLocaleString('en-IN')}${stateTrend && !trend ? ' (state)' : ''}`
+                  : '—'}
+              </p>
+              <p className="text-xs text-muted-foreground">Recent cases (12 wks)</p>
+            </div>
+            <div className="rounded-2xl bg-white p-3 shadow-sm">
+              <p className="text-sm font-bold text-ink">
+                {risk?.data_date
+                  ? fmtDate(risk.data_date)
+                  : (trend ?? stateTrend)?.weeks?.[((trend ?? stateTrend)?.weeks?.length ?? 1) - 1]?.date
+                    ? fmtDate((trend ?? stateTrend)!.weeks[((trend ?? stateTrend)!.weeks.length ?? 1) - 1].date)
+                    : 'No date reported'}
+              </p>
+              <p className="text-xs text-muted-foreground">Data date</p>
+            </div>
+            <div className="rounded-2xl bg-white p-3 shadow-sm">
+              <p className={`text-sm font-bold ${fresh.stale ? 'text-danger' : 'text-ok'}`}>
+                {fresh.stale ? 'STALE' : 'Current'}
+              </p>
+              <p className="text-xs text-muted-foreground">Freshness</p>
+            </div>
+          </div>
           {reasons.length > 0 && (
             <div className="mt-2">
               <p className="text-sm font-medium">Why this forecast — the model&apos;s inputs, in words</p>
@@ -217,10 +301,12 @@ export default function DistrictPanel({ district, state, disease, risk, user, on
                         Showing the state trend instead — this is {state} as a whole, not {district}.
                       </AlertDescription>
                     </Alert>
-                    <TrendSpark weeks={stateTrend.weeks} />
-                    <p className="mt-1 text-sm text-ink">
+                    <p className="mt-2 text-sm text-ink">
                       {stateTrend.total_cases.toLocaleString('en-IN')} cases in {stateTrend.weeks_returned}{' '}
                       {stateTrend.weeks_returned === 1 ? 'week' : 'weeks'} — state trend for {state}
+                    </p>
+                    <p className="mt-1 text-xs text-ink">
+                      {trendMeaning(stateTrend, level, district, disease, true)}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       Source: EpiClim (IDSP weekly reports)
@@ -238,10 +324,12 @@ export default function DistrictPanel({ district, state, disease, risk, user, on
                 <Skeleton className="h-16 w-full" />
               ) : (
                 <>
-                  <TrendSpark weeks={trend.weeks} />
-                  <p className="mt-1 text-sm text-ink">
+                  <p className="text-sm text-ink">
                     {trend.total_cases.toLocaleString('en-IN')} cases in {trend.weeks_returned}{' '}
                     {trend.weeks_returned === 1 ? 'week' : 'weeks'}
+                  </p>
+                  <p className="mt-1 text-xs text-ink">
+                    {trendMeaning(trend, level, district, disease)}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Source: EpiClim (IDSP weekly reports)
@@ -253,6 +341,60 @@ export default function DistrictPanel({ district, state, disease, risk, user, on
               )}
             </CardContent>
           </Card>
+
+          {/* Bar graph + risk-zone pie — reference district-panel layout. */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">
+                  Cases bar graph — last 12 weeks ({stateTrend && !trend ? `${state} state trend` : 'district trend'})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {(trend ?? stateTrend) ? (
+                  <>
+                    <BarChart
+                      data={(trend ?? stateTrend)!.weeks.map((w) => ({
+                        label: w.date.slice(5),
+                        value: w.cases,
+                      }))}
+                      height={150}
+                    />
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Weekly {disease} cases · {(trend ?? stateTrend)!.weeks[0]?.date} —{' '}
+                      {(trend ?? stateTrend)!.weeks[((trend ?? stateTrend)!.weeks.length ?? 1) - 1]?.date} ·
+                      Source: EpiClim (IDSP)
+                    </p>
+                  </>
+                ) : (
+                  <Skeleton className="h-24 w-full" />
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">
+                  Risk-zone pie — {state} districts ({disease})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {(stateRisks ?? []).length > 0 ? (
+                  <RiskDonut
+                    counts={{
+                      high: (stateRisks ?? []).filter((r) => r.level === 'high').length,
+                      watch: (stateRisks ?? []).filter((r) => r.level === 'watch').length,
+                      low: (stateRisks ?? []).filter((r) => r.level === 'low').length,
+                      noData: (stateRisks ?? []).filter((r) => r.level === 'no-data').length,
+                    }}
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No district risk data for {state} in this week&apos;s feed.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
 
           <Card>
             <CardHeader className="pb-2">
@@ -461,9 +603,14 @@ export default function DistrictPanel({ district, state, disease, risk, user, on
                           onChange={(e) => setLab({ ...lab, reference: e.target.value })}
                         />
                       </div>
-                      <Button onClick={submitLab} className="w-full">
-                        Save lab result
-                      </Button>
+                      <div className="flex gap-2">
+                        <Button onClick={submitLab} className="flex-1">
+                          Save lab result
+                        </Button>
+                        <Button variant="outline" onClick={() => setLabOpen(false)}>
+                          Cancel
+                        </Button>
+                      </div>
                       {labMsg && <p className="text-xs text-muted-foreground">{labMsg}</p>}
                     </div>
                   </DialogContent>

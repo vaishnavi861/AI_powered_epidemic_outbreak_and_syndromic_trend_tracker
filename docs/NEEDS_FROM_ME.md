@@ -4,44 +4,33 @@ These are things only you can do. Nothing here is done by Muse
 until you do your step. Each item says exactly what to do, where,
 and what to send back.
 
-## 1. SMS provider account + DLT approval (alerts by text)
+## 1. Telegram bot + chat id (alerts on her phone — FREE)
 
-Why: the backend can send alert SMSes, but it is in `mock` mode —
-it only records them in a file and sends nothing. Real SMS needs a
-provider account and, in India, DLT registration.
+**Dec 2026: Telegram is now the phone channel, not SMS.**
+SMS (MSG91, ~Rs 0.15/message + DLT approval) is only a paid
+fallback. Telegram Bot API is free — no per-message charge, no
+DLT, no credits.
 
-**What you do now (only this — nothing to code):** copy
-`.env.example` to `.env` (repo root) and fill in ONLY the marked
-SMS lines, then tell Muse. The lines are:
-`SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, `SMS_SENDER_ID`,
-`MSG91_TEMPLATE_ID_WARNING`, `MSG91_TEMPLATE_ID_URGENT`,
-`ALERT_SMS_RECIPIENTS`. Leave `SMS_TEST_MODE=true` until you have
-tested one alert to your own number. Every line is explained in
-plain language in `.env.example` itself.
+Why: the backend can send alert messages, but it is in test
+mode — it only records them in the outbox and sends nothing.
+Real phone alerts need a Telegram bot.
 
-Steps:
-1. Create a Twilio account at https://www.twilio.com/try-twilio
-   (free trial gives test credit; a paid number is needed for
-   production use). (Twilio is the backup provider — MSG91 is the
-   first choice, see section 6 below.)
-2. In the Twilio console, buy an Indian sender number / messaging
-   service that supports India.
-3. DLT: register the sender ID and message templates on a DLT
-   portal (e.g. https://www.tatatelecom.com/dlt or your operator's
-   DLT portal — Jio, Airtel, Vodafone Idea and BSNL each run one).
-   You need: entity (CMR Technical Campus / project) registration,
-   a sender header (6-character ID), and the alert message template
-   approved. This is the slow step — DLT approval can take days.
-4. In Twilio, copy: Account SID, Auth Token, and the From number.
-5. On your laptop, in `.env` (repo root), fill in ONLY these lines:
-   `SMS_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID=...`,
-   `TWILIO_AUTH_TOKEN=...`, `TWILIO_FROM_NUMBER=...`,
-   `ALERT_SMS_RECIPIENTS=+91<officer-1-mobile>,+91<officer-2-mobile>`
-   (see `.env.example` and `build/backend/SMS-SETUP.md`).
-6. Tell Muse: "SMS is set up" (do NOT paste the auth token in chat)
-   — Muse will then run a test alert to your own number only.
+**What you do now (only this — nothing to code):** in Telegram,
+search @BotFather, send `/newbot`, copy the token it gives.
+Open the new bot and press Start (`/start`). Get your chat id
+from @userinfobot (or from `getUpdates`). Then, in `.env`
+(repo root), fill in ONLY these lines:
+`TELEGRAM_TEST_MODE=true`, `TELEGRAM_BOT_TOKEN=...`,
+`TELEGRAM_CHAT_IDS=<your chat id>`. Leave
+`TELEGRAM_TEST_MODE=true` until you have tested one alert to
+your own Telegram. Full steps: `docs/TELEGRAM-SETUP.md`.
+Tell Muse: "Telegram is set up" (do NOT paste the token in
+chat) — Muse will then run a test alert to your own Telegram
+only.
 
-Until then: alerts work as files (`sms_outbox.json`), not texts.
+Until then: alerts work as outbox records, not messages.
+SMS setup (optional, paid) is in section 6 below and in
+`build/backend/SMS-SETUP.md`.
 
 ## 2. Email sending account (alerts by email)
 

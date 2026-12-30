@@ -55,6 +55,9 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from alert_notify import notify_alert
+from alerts_engine import evaluate_clinic_trigger, upsert_alert
+
 IMPLAUSIBLE_ABSOLUTE = 1000   # cases in one day from one facility
 IMPLAUSIBLE_MULTIPLE = 10.0   # x the facility's recent median
 RECENT_WEEKS = 8              # look-back window for the median
@@ -72,6 +75,33 @@ class ClinicReportIn(BaseModel):
     deaths: int = Field(ge=0)
     is_test: bool = False
     client_uuid: uuid.UUID
+
+
+class ClinicReportFormIn(BaseModel):
+    """The shape the Report screen actually sends (Dec 2026 fix).
+
+    The old frontend posted {reporter_name, facility, district,
+    state, disease, week, cases, deaths, notes} to
+    POST /clinic/reports, which requires facility_id / report_date
+    / client_uuid — so every submit failed 422 and the report was
+    silently queued instead of filed. This form model accepts the
+    human fields; the endpoint resolves (or registers) the facility
+    by name + district, generates the exactly-once client_uuid
+    server-side, and files the report through the same
+    submit_report() rules. ``is_test`` defaults to True: a report
+    filed from the demo form is TEST unless the filer explicitly
+    unticks it, so demo data can never leak into live views.
+    """
+    reporter_name: str = Field(min_length=1)
+    facility: str = Field(min_length=1)
+    district: str = Field(min_length=1)
+    state: str = Field(min_length=1)
+    disease: str = Field(min_length=1)
+    week: date
+    cases: int = Field(ge=0)
+    deaths: int = Field(ge=0)
+    notes: str | None = None
+    is_test: bool = True
 
 
 class ClinicReportOut(BaseModel):
@@ -357,11 +387,129 @@ def submit_report(store, data: ClinicReportIn,
     return _to_out(record), 201
 
 
-def make_clinic_router(store, publish: Callable[[str, dict], None] | None = None
+def _resolve_facility_id(db_url, facility_name, district, state):
+    """Resolve a facility name to a facilities.id, registering it
+    when unknown. Returns the id, or 1 when no database is wired
+    (in-memory store / tests — the id is only a grouping key there).
+
+    The district is looked up case-insensitively and stored when
+    known; a district that does not match is stored as NULL, never
+    guessed. A facility is matched on name + state so two states
+    can each have a PHC with the same name.
+    """
+    if not db_url:
+        return 1
+    import psycopg2
+    conn = psycopg2.connect(db_url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM districts WHERE lower(state_ut)=lower(%s)"
+                " AND lower(district_original)=lower(%s)",
+                (state, district))
+            row = cur.fetchone()
+            district_id = row[0] if row else None
+            cur.execute(
+                "SELECT id FROM facilities WHERE lower(name)=lower(%s)"
+                " AND lower(state_ut)=lower(%s) ORDER BY id LIMIT 1",
+                (facility_name, state))
+            row = cur.fetchone()
+            if row:
+                return row[0]
+            cur.execute(
+                "INSERT INTO facilities (name, facility_type, district_id,"
+                " state_ut) VALUES (%s, 'Other', %s, %s) RETURNING id",
+                (facility_name, district_id, state))
+            facility_id = cur.fetchone()[0]
+        conn.commit()
+        return facility_id
+    finally:
+        conn.close()
+
+
+def _district_id(db_url, state, district):
+    """districts.id for a state + district, or None (no DB wired
+    / unknown district — districts are never guessed)."""
+    if not db_url:
+        return None
+    import psycopg2
+    conn = psycopg2.connect(db_url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM districts WHERE lower(state_ut)=lower(%s)"
+                " AND lower(district_original)=lower(%s)",
+                (state, district))
+            row = cur.fetchone()
+            return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def _facility_location(db_url, facility_id):
+    """(district, state) for a facility id, or (None, None)."""
+    if not db_url:
+        return None, None
+    import psycopg2
+    conn = psycopg2.connect(db_url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT d.district_original, f.state_ut FROM facilities f"
+                " LEFT JOIN districts d ON f.district_id = d.id"
+                " WHERE f.id = %s", (facility_id,))
+            row = cur.fetchone()
+            return (row[0], row[1]) if row else (None, None)
+    finally:
+        conn.close()
+
+
+def make_clinic_router(store, publish: Callable[[str, dict], None] | None = None,
+                       db_url: str | None = None, alert_store=None,
+                       outbox=None, config=None, user_store=None,
+                       sms_store=None
                        ) -> APIRouter:
     """Router for ``/clinic/...``. NOT wired into main.py — the
-    coordinator wires it (see module docstring)."""
+    coordinator wires it (see module docstring).
+
+    Alert wiring (Dec 2026, alert_notify.py): when
+    ``alert_store`` is given, a newly filed report is checked
+    against the clinic trigger (alerts_engine:
+    evaluate_clinic_trigger, cases vs the prior-28-day daily
+    mean) and, if it fires, ONE open alert is upserted and
+    notified — mail to every health-authority user + SMS for
+    Urgent, via the shared notify_alert() gate. A replayed
+    submit (same client_uuid, exactly-once) never re-alerts.
+    With no alert_store the router only files reports, as
+    before — the tests that wire no alert store are unaffected.
+    """
     router = APIRouter()
+
+    def _raise_clinic_alert(record, district, state):
+        """Evaluate + upsert + notify for one filed report.
+        Returns (alert_dict-or-None, notification-or-None)."""
+        if alert_store is None or not district or not state:
+            return None, None
+        history = store.recent_cases(record.facility_id, record.disease,
+                                     record.report_date, weeks=4)
+        ev = evaluate_clinic_trigger(record.cases, history)
+        if ev["level"] is None:
+            return None, None
+        period = str(record.report_date)
+        reason = (("TEST: " if record.is_test else "")
+                  + ev["reason"])
+        district_id = _district_id(db_url, state, district) or 1
+        alert, created = upsert_alert(
+            alert_store, district_id, district, state, record.disease,
+            period, period, ev["level"], reason, ev["counts"],
+            period, "clinic", is_test=record.is_test,
+            actor=record.reported_by or "clinic")
+        notification = None
+        if created:
+            notification = notify_alert(
+                alert, user_store=user_store, sms_store=sms_store,
+                outbox=outbox, config=config)
+        return alert, notification
 
     @router.post("/clinic/reports")
     def post_report(data: ClinicReportIn,
@@ -374,8 +522,54 @@ def make_clinic_router(store, publish: Callable[[str, dict], None] | None = None
         out, status = submit_report(store, data, publish=publish)
         # 201 on first submit, 200 when replaying an earlier submit
         # (same client_uuid) — the decorator must not fix the code.
-        return JSONResponse(content=jsonable_encoder(out),
-                            status_code=status)
+        body = jsonable_encoder(out)
+        alert = notification = None
+        if status == 201:
+            record = store.get(out.id)
+            if record is not None:
+                district, state = _facility_location(db_url, record.facility_id)
+                alert, notification = _raise_clinic_alert(record, district, state)
+        body["alert"] = jsonable_encoder(alert) if alert is not None else None
+        body["notifications"] = notification
+        return JSONResponse(content=body, status_code=status)
+
+    @router.post("/clinic/reports/form", status_code=201)
+    def post_report_form(data: ClinicReportFormIn):
+        """File a report from the human form (Report screen).
+
+        Accepts the form fields, resolves the facility, generates
+        the exactly-once client_uuid, and files through the same
+        submit_report() rules (deaths > cases -> 422, duplicate /
+        implausible flags, is_test honoured). Returns the stored
+        report plus the resolved facility_id, so the screen can
+        show the report id it was filed under.
+        """
+        facility_id = _resolve_facility_id(db_url, data.facility.strip(),
+                                           data.district.strip(),
+                                           data.state.strip())
+        inward = ClinicReportIn(
+            facility_id=facility_id,
+            reported_by=data.reporter_name.strip(),
+            report_date=data.week,
+            disease=data.disease,
+            cases=data.cases,
+            deaths=data.deaths,
+            is_test=data.is_test,
+            client_uuid=uuid.uuid4())
+        out, _status = submit_report(store, inward, publish=publish)
+        body = jsonable_encoder(out)
+        body["facility_id_resolved"] = facility_id
+        body["facility"] = data.facility.strip()
+        body["district"] = data.district.strip()
+        body["state"] = data.state.strip()
+        record = store.get(out.id)
+        alert = notification = None
+        if record is not None:
+            alert, notification = _raise_clinic_alert(
+                record, data.district.strip(), data.state.strip())
+        body["alert"] = jsonable_encoder(alert) if alert is not None else None
+        body["notifications"] = notification
+        return JSONResponse(content=body, status_code=201)
 
     @router.get("/clinic/reports")
     def list_reports(facility: int | None = Query(default=None),

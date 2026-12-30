@@ -52,6 +52,11 @@ from sms_provider import (
     bed_template_id_for,
     send_alert_sms,
 )
+from telegram_provider import (
+    send_alert_telegram,
+    telegram_configured,
+    telegram_recipients_for_alert,
+)
 
 BED_SUBMIT_ROLES = ("admin", "state_officer", "district_officer", "clinic_staff")
 SOURCE_LABEL = "hospital-reported free beds"
@@ -250,13 +255,15 @@ class PostgresBedStore:
         Phone numbers are masked by the SMS provider before logging."""
         with self._conn() as conn, conn.cursor() as cur:
             cur.execute(
-                "SELECT name, phone_encrypted, email, consent, opted_out, verified"
+                "SELECT name, phone_encrypted, email, consent, opted_out, verified,"
+                " telegram_chat_id"
                 " FROM alert_recipients WHERE consent = TRUE AND verified = TRUE"
                 " AND opted_out = FALSE AND lower(state_ut) = lower(%s)"
                 " AND (district_name IS NULL OR lower(district_name) = lower(%s))",
                 (state, district))
             return [{"name": r[0], "phone": r[1], "email": r[2],
-                     "consent": r[3], "opted_out": r[4], "verified": r[5]}
+                     "consent": r[3], "opted_out": r[4], "verified": r[5],
+                     "telegram_chat_id": r[6]}
                     for r in cur.fetchall()]
 
     def get_config(self, key, default):
@@ -447,10 +454,19 @@ def _check_submit_scope(caller, state, district):
 
 
 def create_bed_reports_router(store, alert_store=None, outbox=None,
-                              config=None, caller_dep=None):
+                              config=None, caller_dep=None,
+                              health_authority_emails=None):
     """Router factory. ``caller_dep`` MUST be the real JWT caller
     (main.py passes its _v2_caller); tests pass a fake that returns
-    an admin caller dict. Never wire this router with no caller."""
+    an admin caller dict. Never wire this router with no caller.
+
+    ``health_authority_emails`` is an optional zero-arg callable
+    returning the alert-email addresses of every health-authority
+    user (main.py passes one that reads the users table). Bed
+    alerts email those addresses too — every health-authority
+    user, not just the staff in the alert_recipients table for
+    this district. A broken callable never stops the alert: it
+    is caught and the district recipients are still emailed."""
     if caller_dep is None:
         raise ValueError("create_bed_reports_router needs a caller_dep (real JWT auth).")
     outbox = outbox or InMemoryOutbox()
@@ -476,7 +492,8 @@ def create_bed_reports_router(store, alert_store=None, outbox=None,
             str(cleaned["reported_at"])[:10], cleaned["is_test"])
         report = store.insert_report(cleaned, district_id, duplicate)
         alert = None
-        notifications = {"sms": 0, "email": 0, "note": "No alert fired."}
+        notifications = {"sms": 0, "telegram": 0, "email": 0,
+                         "note": "No alert fired."}
         if alert_store is not None:
             pct_threshold = _float_config(store, "bed_free_pct_threshold",
                                           BED_FREE_PCT_THRESHOLD_DEFAULT)
@@ -511,26 +528,62 @@ def create_bed_reports_router(store, alert_store=None, outbox=None,
                 "notifications": notifications}
 
     def _notify_bed_alert(store, alert, outbox, config):
-        """SMS (Urgent only) + email (Warning and Urgent) for a bed
-        alert, via the shared outbox. Test mode logs only — a TEST
-        alert can never send a real message. Returns counts."""
+        """Telegram (Urgent only, free, default) + email (Warning
+        and Urgent) for a bed alert, via the shared outbox. When
+        no Telegram bot is configured, SMS (paid fallback) is
+        used for Urgent instead. Test mode logs only — a TEST
+        alert can never send a real message. Returns counts
+        (sms / telegram / email).
+
+        Email goes to TWO groups, deduped: the consented staff in
+        the alert_recipients table for this state/district, AND
+        every health-authority user (via health_authority_emails)
+        — so a bed alert reaches all health-authority users even
+        when no district recipient is configured. The phone
+        message still goes only to the consented, verified
+        recipients (phone contact needs consent)."""
         paused = config.paused or str(store.get_config("paused", "false")).lower() == "true"
         if paused:
-            return {"sms": 0, "email": 0,
+            return {"sms": 0, "telegram": 0, "email": 0,
                     "note": "Sending paused by admin — nothing sent or logged."}
         recipients = store.list_recipients(alert["state_ut"], alert["district_name"])
-        if not recipients:
-            return {"sms": 0, "email": 0,
+        ha_emails: list[str] = []
+        if health_authority_emails is not None:
+            try:
+                ha_emails = [e for e in (health_authority_emails() or [])
+                             if e and "@" in str(e)]
+            except Exception:
+                # A broken users lookup must never stop the alert.
+                ha_emails = []
+        emails: list[str] = []
+        _seen: set[str] = set()
+        for addr in [r["email"] for r in recipients if r.get("email")] + ha_emails:
+            key = str(addr).strip().lower()
+            if key and "@" in key and key not in _seen:
+                _seen.add(key)
+                emails.append(key)
+        if not recipients and not emails and not (
+                telegram_configured()
+                and telegram_recipients_for_alert(alert, store)):
+            return {"sms": 0, "telegram": 0, "email": 0,
                     "note": "No alert recipients configured for this state/district — "
                             "see docs/NEEDS_FROM_ME.md. Nothing sent."}
         sms_records = []
+        telegram_records = []
         if alert["level"] == "Urgent":
-            sms_records = send_alert_sms(
-                alert, recipients, bed_template_id_for("Urgent"),
-                outbox=outbox, config=config)
-        emails = [r["email"] for r in recipients if r.get("email")]
+            if telegram_configured():
+                telegram_records = send_alert_telegram(
+                    alert,
+                    telegram_recipients_for_alert(alert, store),
+                    bed_template_id_for("Urgent"),
+                    outbox=outbox, config=config)
+            else:
+                sms_records = send_alert_sms(
+                    alert, recipients, bed_template_id_for("Urgent"),
+                    outbox=outbox, config=config)
         email_records = send_alert_email(alert, emails, outbox=outbox) if emails else []
-        return {"sms": len(sms_records), "email": len(email_records),
+        return {"sms": len(sms_records), "telegram": len(telegram_records),
+                "email": len(email_records),
                 "note": ("TEST MODE — logged only, nothing sent."
                          if alert.get("is_test") else
                          "Logged to the outbox (test mode unless live sending is configured).")}

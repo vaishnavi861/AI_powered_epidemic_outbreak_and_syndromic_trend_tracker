@@ -5,7 +5,9 @@ import {
   api,
   apiV2,
   DISEASES,
+  FALLBACK_STATES,
   fmtDate,
+  getToken,
   isNotAvailable,
   RISK_META,
   type AlertItem,
@@ -18,6 +20,7 @@ import {
 import RiskMap, { type Bounds, type FocusRequest } from '../components/RiskMap'
 import DistrictPanel from '../components/DistrictPanel'
 import HeroCard from '../components/HeroCard'
+import { alertMeaning } from '../components/PlainMeaning'
 import RiskBadge from '../components/RiskBadge'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
@@ -36,6 +39,9 @@ import { Slider } from '../components/ui/slider'
 interface Props {
   user: AuthUser | null
   goAlerts: () => void
+  /** Header search: { text, nonce } — jump to the matching district
+      (or state) on the map when it changes. */
+  searchRequest?: { text: string; nonce: number } | null
 }
 
 type FeedAlert = {
@@ -50,7 +56,7 @@ type FeedAlert = {
   message: string
 }
 
-export default function Home({ user, goAlerts }: Props) {
+export default function Home({ user, goAlerts, searchRequest }: Props) {
   const [disease, setDisease] = useState('Dengue')
   const [risk, setRisk] = useState<RiskMapResponse | null>(null)
   const [riskAvailable, setRiskAvailable] = useState(true)
@@ -83,7 +89,17 @@ export default function Home({ user, goAlerts }: Props) {
   // Andaman & Nicobar and Lakshadweep are only a few pixels wide at
   // national zoom, so they get one-tap zooms instead of being invisible.
   const [stateNames, setStateNames] = useState<string[]>([])
+  // District name index from the boundary file itself (786 districts):
+  // the risk feed only lists districts WITH data, so a district with
+  // no data (e.g. Shivamogga) is not in `risks` — but the header
+  // search must still open its panel, showing "No data".
+  const [districtIndex, setDistrictIndex] = useState<Map<string, { district: string; state: string }>>(new Map())
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
+  // Last place "Jump to state" (or an island button) flew to, shown
+  // next to the picker: the picker itself always shows its
+  // placeholder, so without this the user cannot tell where the map
+  // is focused. Cleared by "Show whole India".
+  const [jumpedTo, setJumpedTo] = useState<string | null>(null)
   const [mapExpanded, setMapExpanded] = useState(false)
   const focusNonce = useRef(0)
   const requestFocus = (
@@ -120,7 +136,13 @@ export default function Home({ user, goAlerts }: Props) {
           setRiskAvailable(true)
           // Guard: an older backend may omit weeks_available — never
           // crash the whole screen on it (live-backend run, 25 Dec 2026).
-          setWeekIdx((r.weeks_available ?? []).indexOf(r.week ?? ''))
+          // And never leave weekIdx at -1 (indexOf misses when the
+          // returned week is not in the list): -1 froze the slider
+          // effect and showed week 0's label against the latest
+          // week's data. Clamp to the newest week instead.
+          const list = r.weeks_available ?? []
+          const idx = list.indexOf(r.week ?? '')
+          setWeekIdx(idx >= 0 ? idx : Math.max(list.length - 1, 0))
           setRiskLoading(false)
         })
         .catch((e: unknown) => {
@@ -138,14 +160,36 @@ export default function Home({ user, goAlerts }: Props) {
   }, [disease, loadRisk])
 
   // State list for "Jump to state", from the boundary file itself, so
-  // the list can never claim a state the map does not draw.
+  // the list can never claim a state the map does not draw. If that
+  // file fails to load the picker falls back to the known state list
+  // instead of rendering an empty, dead dropdown.
   useEffect(() => {
     fetch('/data/india_states.geojson')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((g: { features: Array<{ properties: { NAME_1: string } }> }) =>
-        setStateNames(g.features.map((f) => f.properties.NAME_1).sort()),
-      )
-      .catch(() => setStateNames([]))
+      .then((g: { features: Array<{ properties: { NAME_1: string } }> }) => {
+        const names = g.features.map((f) => f.properties.NAME_1).sort()
+        setStateNames(names.length > 0 ? names : [...FALLBACK_STATES].sort())
+      })
+      .catch(() => setStateNames([...FALLBACK_STATES].sort()))
+    // District index for the header search (see above). The file is
+    // the same one RiskMap already loads, so the browser cache serves
+    // this second fetch.
+    fetch('/data/india_districts.geojson')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((g: { features: Array<{ properties: { dtname: string; stname: string } }> }) => {
+        const idx = new Map<string, { district: string; state: string }>()
+        for (const f of g.features) {
+          const d = f.properties.dtname
+          const s = f.properties.stname
+          if (d && !idx.has(d.trim().toLowerCase())) {
+            idx.set(d.trim().toLowerCase(), { district: d, state: s })
+          }
+        }
+        if (idx.size > 0) setDistrictIndex(idx)
+      })
+      .catch(() => {
+        /* search falls back to the risk list only */
+      })
   }, [])
 
   // Week slider: re-fetch the risk map for the chosen week.
@@ -155,9 +199,11 @@ export default function Home({ user, goAlerts }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekIdx])
 
-  // Alert feed: /alerts/v2 first, GET /alerts as the documented fallback.
-  // Reloads when the signed-in user changes: /alerts/v2 is role-scoped,
-  // so the logged-out feed is not the signed-in feed.
+  // Alert feed: /alerts/v2 first — and when signed in it is the
+  // ONLY feed. The old code fell back to the legacy /alerts list
+  // while logged in and labelled it "v2 feed not live yet", which
+  // hid real v2 outages. Signed out, the legacy list is the honest
+  // fallback (v2 needs a login) and the note says so.
   useEffect(() => {
     setFeedState('loading')
     apiV2
@@ -167,7 +213,12 @@ export default function Home({ user, goAlerts }: Props) {
         setFeedState('ok')
         setFeedNote('Source: GET /alerts/v2')
       })
-      .catch(() =>
+      .catch((e: Error) => {
+        if (getToken()) {
+          setFeedState('unavailable')
+          setFeedNote(`Live alert feed failed while signed in: ${e.message}`)
+          return
+        }
         api
           .alerts(undefined, disease)
           .then((list: AlertItem[]) => {
@@ -185,13 +236,13 @@ export default function Home({ user, goAlerts }: Props) {
               })),
             )
             setFeedState('ok')
-            setFeedNote('Source: GET /alerts (v2 feed not live yet)')
+            setFeedNote('Source: GET /alerts (public list — sign in for the live v2 feed)')
           })
-          .catch((e: Error) => {
+          .catch((le: Error) => {
             setFeedState('unavailable')
-            setFeedNote(e.message)
-          }),
-      )
+            setFeedNote(le.message)
+          })
+      })
   }, [disease, user])
 
   useEffect(() => {
@@ -251,6 +302,41 @@ export default function Home({ user, goAlerts }: Props) {
     ? risks.find((r) => r.district.toLowerCase() === selected.district.toLowerCase()) ?? null
     : null
 
+  // Header search: a district name opens its panel; a state name
+  // flies the map to that state. Matches are case-insensitive and
+  // accept a prefix (e.g. "Shivamogga" or "Karnataka").
+  useEffect(() => {
+    if (!searchRequest || risks.length === 0) return
+    const q = searchRequest.text.trim().toLowerCase()
+    if (!q) return
+    const districtHit = risks.find(
+      (r) => r.district.toLowerCase() === q || r.district.toLowerCase().startsWith(q),
+    )
+    if (districtHit) {
+      setSelected({ district: districtHit.district, state: districtHit.state })
+      requestFocus({ kind: 'state', name: districtHit.state })
+      return
+    }
+    // Not in the risk feed: it may still be a real district with no
+    // data. The boundary-file index knows all 786 districts.
+    const geoHit =
+      districtIndex.get(q) ??
+      [...districtIndex.entries()].find(([name]) => name.startsWith(q))?.[1]
+    if (geoHit) {
+      setSelected({ district: geoHit.district, state: geoHit.state })
+      requestFocus({ kind: 'state', name: geoHit.state })
+      return
+    }
+    const stateHit = stateNames.find((s) => s.toLowerCase() === q || s.toLowerCase().startsWith(q))
+    if (stateHit) {
+      setJumpedTo(stateHit)
+      requestFocus({ kind: 'state', name: stateHit })
+    }
+    // No match: the map stays where it is; the search box keeps the
+    // text so the user can see what did not match.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchRequest])
+
   const scrollToMap = () => {
     setHeroOpen(false)
     document.getElementById('live-map')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -261,7 +347,15 @@ export default function Home({ user, goAlerts }: Props) {
     // the old fixed-height layout squeezed the map into a ~260 px
     // band on a 360 px phone even though the country "fitted".
     // On desktop the screen does not scroll; the map fills the rest.
-    <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
+    // EXCEPT it must never crush the map: at a short desktop height
+    // (e.g. 1280x520) the header + toolbars + slider + About strip
+    // ate the whole viewport and the map column collapsed to 5 px
+    // tall — no fitBounds can show a country in 5 px, and even a
+    // manual "Show whole India" left lat 22.5–23.0 in frame (verified
+    // live 27 Dec 2026). So the map keeps a 320 px minimum on desktop
+    // and the screen scrolls instead of crushing it; on a tall
+    // desktop nothing changes (no overflow, no scroll).
+    <div className="flex h-full flex-col overflow-y-auto">
       {/* 3D hero band — the user's India-map clip, muted and looping,
           with the black hero card overlaid. It sits above the map in
           normal flow and collapses on demand, so it never blocks the
@@ -364,10 +458,15 @@ export default function Home({ user, goAlerts }: Props) {
             UTs that are invisible at national zoom, re-fit the whole
             country, or expand the map to the full width. */}
         <div className="flex flex-nowrap items-center gap-2 overflow-x-auto border-b border-line bg-surface px-3 py-2 sm:flex-wrap">
+          {/* "Show whole India" is FIRST in this row so it is visible
+              on a 360px phone without horizontal scrolling. */}
+          <Button variant="outline" size="sm" onClick={() => { setJumpedTo(null); requestFocus({ kind: 'whole' }) }} className="shrink-0">
+            Show whole India
+          </Button>
           <Label htmlFor="jump-state" className="shrink-0">Jump to state</Label>
           <Select
             value=""
-            onValueChange={(name) => requestFocus({ kind: 'state', name })}
+            onValueChange={(name) => { setJumpedTo(name); requestFocus({ kind: 'state', name }) }}
           >
             <SelectTrigger id="jump-state" className="w-52">
               <SelectValue placeholder="All 36 states & UTs" />
@@ -380,14 +479,13 @@ export default function Home({ user, goAlerts }: Props) {
               ))}
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm" onClick={() => requestFocus({ kind: 'whole' })}>
-            Show whole India
-          </Button>
           <Button
             variant="outline"
             size="sm"
-            onClick={() =>
+            onClick={() => {
+              setJumpedTo('Andaman & Nicobar')
               requestFocus({ kind: 'bbox', bounds: [[92.2, 6.7], [94.3, 13.7]] })
+            }
             }
           >
             Andaman &amp; Nicobar
@@ -395,8 +493,10 @@ export default function Home({ user, goAlerts }: Props) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() =>
+            onClick={() => {
+              setJumpedTo('Lakshadweep')
               requestFocus({ kind: 'bbox', bounds: [[72.1, 8.2], [73.8, 11.8]] })
+            }
             }
           >
             Lakshadweep
@@ -413,10 +513,11 @@ export default function Home({ user, goAlerts }: Props) {
           </Button>
           <span className="text-xs text-muted-foreground">
             36 states &amp; UTs · 786 districts on the map
+            {jumpedTo ? ` · Showing: ${jumpedTo}` : ''}
           </span>
         </div>
 
-        <div id="live-map" className="relative h-[62vh] lg:h-auto lg:flex-1">
+        <div id="live-map" className="relative h-[62vh] min-h-[62vh] lg:h-auto lg:min-h-[320px] lg:flex-1">
           <RiskMap
             risks={risks}
             riskAvailable={riskAvailable}
@@ -433,6 +534,9 @@ export default function Home({ user, goAlerts }: Props) {
               state={selected.state || '—'}
               disease={disease}
               risk={selectedRisk}
+              stateRisks={risks.filter(
+                (r) => r.state.toLowerCase() === (selected.state || '').toLowerCase(),
+              )}
               user={user}
               onClose={() => setSelected(null)}
             />
@@ -449,13 +553,23 @@ export default function Home({ user, goAlerts }: Props) {
               max={Math.max(weeks.length - 1, 0)}
               step={1}
               value={[weekIdx < 0 ? 0 : weekIdx]}
-              disabled={weeks.length === 0}
+              // Honest disabled state: the risk feed carries exactly
+              // ONE week (newest 13 Jun 2022 — verified live 27 Dec
+              // 2026), so a one-position slider looks usable but can
+              // never move. Disable it and say so, instead of leaving
+              // a dead control. It enables itself if the backend ever
+              // returns more than one week.
+              disabled={weeks.length <= 1}
               onValueChange={([v]) => setWeekIdx(v)}
               className="w-48 sm:w-64"
               aria-label="Choose week"
             />
             <span className="text-xs text-ink">
-              {week ? fmtDate(week) : 'No weeks available'}
+              {weeks.length === 0
+                ? 'No weeks available'
+                : weeks.length === 1
+                  ? `Only 1 week of data — ${fmtDate(week)}`
+                  : fmtDate(week)}
             </span>
             <div className="ml-auto flex flex-wrap items-center gap-2" aria-label="Risk legend — what each colour means">
               {(Object.keys(RISK_META) as Array<keyof typeof RISK_META>).map((k) => (
@@ -471,6 +585,33 @@ export default function Home({ user, goAlerts }: Props) {
           </div>
           {mapError && <p className="mt-1 text-xs text-danger">{mapError}</p>}
         </div>
+
+        {/* "About this data" strip — the plain lines from the removed
+            About screen, on Home itself (open by default, collapsible).
+            Every number carries its source and date. */}
+        <details
+          open
+          className="border-t border-line bg-surface px-3 py-2 text-xs text-ink-soft"
+          aria-label="About this data"
+        >
+          <summary className="cursor-pointer text-sm font-semibold text-ink">
+            About this data — in plain words
+          </summary>
+          <p className="mt-1">
+            <b>What does this mean?</b> Red districts need attention now; amber means watch;
+            grey means we have no data for that district — not that it is safe.
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <li>Data: IDSP weekly reports 2009–2022, newest 13 Jun 2022.</li>
+            <li>Forecast: chance of an outbreak in the next 2 weeks — about 1 in 11 alerts is real.</li>
+            <li>Grey = no data, never safe.</li>
+            <li>No COVID data in this file, so no corona prediction.</li>
+            <li>
+              Beds: state totals from Health Dynamics of India 2024-25, as on 31 Mar 2025; free
+              beds are hospital-reported only.
+            </li>
+          </ul>
+        </details>
       </div>
 
       {/* Alert feed column — hidden while the map is expanded. */}
@@ -511,6 +652,7 @@ export default function Home({ user, goAlerts }: Props) {
                   {a.state} — {a.disease}
                 </p>
                 <p className="text-sm text-ink-soft">{a.message}</p>
+                <p className="mt-1 text-xs text-ink">{alertMeaning(a.level)}</p>
                 {a.threshold > 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {a.cases} cases vs threshold {a.threshold}

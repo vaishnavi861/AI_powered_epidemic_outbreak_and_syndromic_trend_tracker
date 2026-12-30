@@ -37,8 +37,59 @@ export default function Admin() {
   const [geoNames, setGeoNames] = useState<string[]>([])
   const [geoError, setGeoError] = useState<string | null>(null)
   const [importFile, setImportFile] = useState<File | null>(null)
+  const [importIsTest, setImportIsTest] = useState(false)
   const [importMsg, setImportMsg] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
+
+  // User management (GET /auth/v2/users + POST /auth/v2/register,
+  // admin only — added Dec 2026; before this the screen honestly
+  // said no endpoint existed).
+  const [users, setUsers] = useState<{ id: number; email: string; name: string; role: string; district?: string | null; state_ut?: string | null; active: boolean }[] | null>(null)
+  const [usersError, setUsersError] = useState<string | null>(null)
+  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'viewer', district: '', state_ut: '' })
+  const [newUserMsg, setNewUserMsg] = useState<string | null>(null)
+  const [creatingUser, setCreatingUser] = useState(false)
+
+  const loadUsers = () => {
+    api
+      .listUsers()
+      .then((r) => {
+        setUsers(r.users)
+        setUsersError(null)
+      })
+      .catch((e: Error) => {
+        setUsers(null)
+        setUsersError(e.message)
+      })
+  }
+
+  useEffect(loadUsers, [])
+
+  const createUser = async () => {
+    setNewUserMsg(null)
+    if (!newUser.email.trim() || !newUser.name.trim() || !newUser.password) {
+      setNewUserMsg('Fill in email, name and password (min 10 characters, letters + digits).')
+      return
+    }
+    setCreatingUser(true)
+    try {
+      const created = await api.registerUser({
+        email: newUser.email.trim(),
+        name: newUser.name.trim(),
+        password: newUser.password,
+        role: newUser.role,
+        district: newUser.district.trim() || null,
+        state_ut: newUser.state_ut.trim() || null,
+      })
+      setNewUserMsg(`Created ${created.email} (${created.role}).`)
+      setNewUser({ email: '', name: '', password: '', role: 'viewer', district: '', state_ut: '' })
+      loadUsers()
+    } catch (e) {
+      setNewUserMsg(e instanceof Error ? `Could not create user: ${e.message}` : 'Could not create user.')
+    } finally {
+      setCreatingUser(false)
+    }
+  }
 
   // Bed alert settings (migration 009) — admin only on the server.
   const [bedSettings, setBedSettings] = useState<BedSettings | null>(null)
@@ -113,9 +164,9 @@ export default function Admin() {
     setImporting(true)
     setImportMsg(null)
     try {
-      const res = await api.ingest(importFile)
+      const res = await api.ingest(importFile, importIsTest)
       setImportMsg(
-        `${res.rows_added} rows added, ${res.rows_rejected.length} rejected. New latest date: ${res.new_latest_date ?? '—'}. Stored in ${res.stored_in}.`,
+        `${importIsTest ? 'TEST upload' : 'LIVE upload'}: ${res.rows_added} rows added, ${res.rows_rejected.length} rejected. New latest date: ${res.new_latest_date ?? '—'}. Stored in ${res.stored_in}.${importIsTest ? ' TEST rows are labelled is_test=true and never appear in live views or alerts.' : ''}`,
       )
     } catch (e) {
       setImportMsg(e instanceof Error ? `Import failed: ${e.message}` : 'Import failed.')
@@ -136,15 +187,113 @@ export default function Admin() {
       <Card>
         <CardHeader>
           <CardTitle>Users</CardTitle>
-          <CardDescription>Accounts and roles come from the server.</CardDescription>
+          <CardDescription>Accounts and roles come from the server (GET /auth/v2/users, admin only).</CardDescription>
         </CardHeader>
-        <CardContent>
-          <Alert>
-            <AlertDescription>
-              User management is not available — the server has no user-list endpoint yet (user
-              accounts live in the backend users file). Ask the backend team for GET /admin/users.
-            </AlertDescription>
-          </Alert>
+        <CardContent className="space-y-3">
+          {usersError && (
+            <Alert variant="destructive">
+              <AlertDescription>
+                User list not available (sign in as admin): {usersError}
+              </AlertDescription>
+            </Alert>
+          )}
+          {users && users.length === 0 && (
+            <p className="text-sm text-muted-foreground">No users yet.</p>
+          )}
+          {users && users.length > 0 && (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Scope</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.map((u) => (
+                  <TableRow key={u.id}>
+                    <TableCell className="font-medium">{u.email}</TableCell>
+                    <TableCell>{u.name}</TableCell>
+                    <TableCell>{u.role}</TableCell>
+                    <TableCell>{[u.district, u.state_ut].filter(Boolean).join(', ') || '—'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <div className="space-y-2 border-t border-line pt-3">
+            <h3 className="text-sm font-semibold text-ink">Create a user (admin only)</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-user-email">Email (login name)</Label>
+                <Input
+                  id="new-user-email"
+                  type="email"
+                  value={newUser.email}
+                  onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                  placeholder="officer@example.in"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-user-name">Full name</Label>
+                <Input
+                  id="new-user-name"
+                  value={newUser.name}
+                  onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-user-password">Password</Label>
+                <Input
+                  id="new-user-password"
+                  type="password"
+                  value={newUser.password}
+                  onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                  placeholder="Min 10 chars, letters + digits"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-user-role">Role</Label>
+                <Select value={newUser.role} onValueChange={(v) => setNewUser({ ...newUser, role: v })}>
+                  <SelectTrigger id="new-user-role">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {['viewer', 'clinic_staff', 'district_officer', 'state_officer', 'admin'].map((r) => (
+                      <SelectItem key={r} value={r}>
+                        {r}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-user-district">District (district roles)</Label>
+                <Input
+                  id="new-user-district"
+                  value={newUser.district}
+                  onChange={(e) => setNewUser({ ...newUser, district: e.target.value })}
+                  placeholder="e.g. Pune"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-user-state">State (state roles)</Label>
+                <Input
+                  id="new-user-state"
+                  value={newUser.state_ut}
+                  onChange={(e) => setNewUser({ ...newUser, state_ut: e.target.value })}
+                  placeholder="e.g. Maharashtra"
+                />
+              </div>
+            </div>
+            <div>
+              <Button onClick={createUser} disabled={creatingUser}>
+                {creatingUser ? 'Creating…' : 'Create user'}
+              </Button>
+              {newUserMsg && <p className="mt-1 text-xs text-muted-foreground">{newUserMsg}</p>}
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -160,6 +309,18 @@ export default function Admin() {
             onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
             aria-label="Choose a CSV file to import"
           />
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={importIsTest}
+              onChange={(e) => setImportIsTest(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              TEST upload — rows are stored with is_test=true and never appear in live views or
+              alerts. Leave unticked only for a real weekly file from a real source.
+            </span>
+          </label>
           <Button onClick={runImport} disabled={!importFile || importing}>
             {importing ? 'Importing…' : 'Import CSV'}
           </Button>

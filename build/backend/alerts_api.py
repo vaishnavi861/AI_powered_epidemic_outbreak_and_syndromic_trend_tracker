@@ -133,7 +133,8 @@ def _serialise(alert):
 # ---------------------------------------------------------------------------
 
 def create_alerts_router(store=None, outbox=None, config=None,
-                         caller_dep=get_caller):
+                         caller_dep=get_caller, user_store=None,
+                         sms_store=None):
     store = store or InMemoryAlertStore()
     outbox = outbox or InMemoryOutbox()
     # Caps / limits come from .env (SMS_DAILY_CAP_RS,
@@ -234,8 +235,16 @@ def create_alerts_router(store=None, outbox=None, config=None,
     def escalation_check(caller: dict = Depends(caller_dep)):
         """Find Urgent alerts unacknowledged past the configured
         window and escalate them. Admin / state officer only.
-        In test mode the escalation message is logged to the
-        outbox only — nothing is sent."""
+
+        Escalation RE-NOTIFIES the alert through the shared
+        gate (alert_notify.notify_alert): mail to every
+        health-authority user + SMS for Urgent — the same
+        channels as the original alert. In test mode (or for a
+        TEST alert) the re-notification is test-logged only,
+        nothing is sent. Before Dec 2026 this endpoint wrote a
+        fake outbox record marked test-logged by hand, even for
+        real alerts in live mode — so an escalation never
+        actually reached anyone."""
         if caller.get("role") not in ("admin", "state_officer"):
             raise HTTPException(status_code=403, detail="Admin or state officer only.")
         hours = 2
@@ -247,29 +256,26 @@ def create_alerts_router(store=None, outbox=None, config=None,
             hours = int(raw)
         except ValueError:
             hours = 2
+        from alert_notify import notify_alert
         escalated = []
         for alert in find_unacknowledged_urgent(store, escalation_hours=hours):
-            rec = outbox.add({
-                "alert_id": alert["id"], "channel": "sms",
-                "recipient": f"state_officer:{alert.get('state_ut')}",
-                "template_id": template_id_for("Urgent"), "sender_id": "",
-                "body": f"TEST ALERT URGENT: {alert.get('disease')} in "
-                        f"{alert.get('district_name')} unacknowledged for {hours}h. "
-                        f"Escalated to the state officer. TEST data only.",
-                "status": "test-logged", "attempts": 0,
-                "provider_msg_id": None, "next_retry_at": None,
-                "cost_estimate": 0, "is_test": True,
-                "note": "TEST MODE — escalation logged only, nothing sent."})
+            notification = notify_alert(
+                alert, user_store=user_store, sms_store=sms_store,
+                outbox=outbox, config=config)
+            sms_records = notification.get("sms") or []
             # Integration fix (25 Dec 2026): the in-memory outbox id is a
             # string ("out-...") but alert_escalations.outbox_id is an
             # INTEGER in Postgres. Pass None unless the id is an int.
-            _oid = rec.get("id")
+            _oid = sms_records[0].get("id") if sms_records else None
             esc = escalate_alert(store, alert,
                                  escalated_to=f"state_officer:{alert.get('state_ut')}",
                                  outbox_id=_oid if isinstance(_oid, int) else None,
                                  reason=f"Urgent unacknowledged for over {hours}h.")
-            escalated.append({"alert_id": alert["id"], "escalation_id": esc["id"]})
-        return {"escalated": escalated, "test_mode": True}
+            escalated.append({"alert_id": alert["id"], "escalation_id": esc["id"],
+                              "notifications": notification})
+        return {"escalated": escalated,
+                "test_mode": bool(__import__("os").environ.get("SMS_TEST_MODE", "true") != "false"
+                                 and __import__("os").environ.get("SMS_TEST_MODE", "true") != "0")}
 
     return router
 

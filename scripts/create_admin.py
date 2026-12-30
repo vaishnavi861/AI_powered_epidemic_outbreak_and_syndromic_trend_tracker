@@ -103,7 +103,7 @@ def main() -> int:
                 role="admin", consent=False)
     store.create(user)
     store.audit(email, "user.create", resource=f"user:{email}")
-    print(f"Admin created: {email}. Log in at POST /auth/login.")
+    print(f"Admin created: {email}. Log in at POST /auth/v2/login.")
     print("Store this password safely — it cannot be recovered, only reset by another admin.")
     return 0
 

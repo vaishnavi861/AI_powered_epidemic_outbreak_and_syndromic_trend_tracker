@@ -1,0 +1,17 @@
+date,year,week,state_ut,district,Latitude,Longitude,disease,cases,deaths,preci,LAI,Temp,is_test
+2026-11-30,2026,48,Maharashtra,Pune,18.521428,73.8544541,Dengue,10,0,0.5,2.0,300.0,true
+2026-12-07,2026,49,Maharashtra,Pune,18.521428,73.8544541,Dengue,12,0,0.5,2.0,300.0,true
+2026-12-14,2026,50,Maharashtra,Pune,18.521428,73.8544541,Dengue,68,0,0.5,2.0,300.0,true
+2026-12-21,2026,51,Maharashtra,Pune,18.521428,73.8544541,Dengue,78,0,0.5,2.0,300.0,true
+2026-11-30,2026,48,Maharashtra,Nagpur,21.1498134,79.0820556,Dengue,8,0,0.5,2.0,300.0,true
+2026-12-07,2026,49,Maharashtra,Nagpur,21.1498134,79.0820556,Dengue,10,0,0.5,2.0,300.0,true
+2026-12-14,2026,50,Maharashtra,Nagpur,21.1498134,79.0820556,Dengue,58,0,0.5,2.0,300.0,true
+2026-12-21,2026,51,Maharashtra,Nagpur,21.1498134,79.0820556,Dengue,66,0,0.5,2.0,300.0,true
+2026-11-30,2026,48,Telangana,Adilabad,19.5,78.5,Dengue,9,0,0.5,2.0,300.0,true
+2026-12-07,2026,49,Telangana,Adilabad,19.5,78.5,Dengue,11,0,0.5,2.0,300.0,true
+2026-12-14,2026,50,Telangana,Adilabad,19.5,78.5,Dengue,62,0,0.5,2.0,300.0,true
+2026-12-21,2026,51,Telangana,Adilabad,19.5,78.5,Dengue,70,0,0.5,2.0,300.0,true
+2026-11-30,2026,48,Telangana,Rangareddy,17.1333954,78.39709787,Dengue,8,0,0.5,2.0,300.0,true
+2026-12-07,2026,49,Telangana,Rangareddy,17.1333954,78.39709787,Dengue,9,0,0.5,2.0,300.0,true
+2026-12-14,2026,50,Telangana,Rangareddy,17.1333954,78.39709787,Dengue,55,0,0.5,2.0,300.0,true
+2026-12-21,2026,51,Telangana,Rangareddy,17.1333954,78.39709787,Dengue,64,0,0.5,2.0,300.0,true
