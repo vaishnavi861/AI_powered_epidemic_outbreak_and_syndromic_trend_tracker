@@ -16,7 +16,7 @@ const SEGMENTS: { key: keyof RiskCounts; label: string; colour: string }[] = [
 
 export default function RiskDonut({ counts }: { counts: RiskCounts }) {
   const total = counts.high + counts.watch + counts.low + counts.noData
-  if (total === 0) return <p className="text-sm text-slate-500">No district risk data.</p>
+  if (total === 0) return <p className="text-sm text-slate-500 dark:text-slate-400">No district risk data.</p>
 
   const size = 160
   const stroke = 22
@@ -68,7 +68,7 @@ export default function RiskDonut({ counts }: { counts: RiskCounts }) {
           const value = counts[seg.key]
           const pct = ((value / total) * 100).toFixed(1)
           return (
-            <li key={seg.key} className="flex items-center gap-2 text-slate-700">
+            <li key={seg.key} className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
               <span
                 className="inline-block h-3 w-3 shrink-0 rounded-full"
                 style={{ backgroundColor: seg.colour }}

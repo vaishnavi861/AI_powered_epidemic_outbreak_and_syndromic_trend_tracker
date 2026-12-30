@@ -442,6 +442,25 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
           new maplibregl.AttributionControl({ compact: true, customAttribution: 'District shapes: BharAtlas LGD districts 2026 (CC-BY-4.0) · 786 districts, 36 states/UTs' }),
           'bottom-right',
         )
+        // Hide the "Loading district map…" label as soon as the
+        // district shapes are drawn — do NOT wait only for the
+        // map 'load' event: that also waits on the basemap raster
+        // tiles (Esri/OSM), and when those are slow or unreachable
+        // the label lingered over an already-rendered district map
+        // (live Render check, 30 Dec 2026). The district GeoJSON is
+        // inline data, so its source finishing loading (or the map
+        // first going idle) means the districts are on screen. A
+        // 6 s fallback after map creation guarantees the label can
+        // never stick: by then the shapes fetch has already
+        // succeeded (the map is only created after it resolves).
+        const hideLoading = () => {
+          if (!cancelled) setLoading(false)
+        }
+        map.on('sourcedata', (e) => {
+          if (e.sourceId === 'districts' && e.isSourceLoaded) hideLoading()
+        })
+        map.once('idle', hideLoading)
+        window.setTimeout(hideLoading, 6000)
         map.on('load', () => {
           setLoading(false)
           // The user may have toggled the basemap before the style
@@ -661,7 +680,7 @@ export default function RiskMap({ risks, riskAvailable, selected, onSelect, onMa
     <div className="relative h-full w-full" role="application" aria-label="India district risk map">
       <div ref={containerRef} className="h-full w-full" />
       {loading && !geoError && (
-        <div className="absolute inset-0 flex items-center justify-center bg-surface/70">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-surface/70">
           <p className="text-sm text-muted-foreground" role="status">
             Loading district map…
           </p>

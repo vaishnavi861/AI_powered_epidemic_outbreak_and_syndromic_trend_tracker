@@ -12,7 +12,7 @@ interface Props {
 }
 
 export default function BarChart({ data, height = 180, barColor = '#111827' }: Props) {
-  if (data.length === 0) return <p className="text-sm text-slate-500">No weekly data.</p>
+  if (data.length === 0) return <p className="text-sm text-slate-500 dark:text-slate-400">No weekly data.</p>
 
   const width = 480
   const topPad = 22

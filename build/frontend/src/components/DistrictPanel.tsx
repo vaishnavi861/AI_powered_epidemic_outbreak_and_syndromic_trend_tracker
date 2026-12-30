@@ -241,11 +241,11 @@ export default function DistrictPanel({ district, state, disease, risk, stateRis
           {risk?.reason && <p className="text-sm text-ink-soft">{risk.reason}</p>}
           {/* Four stat cards — reference district-panel layout. */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl bg-white p-3 shadow-sm">
+            <div className="rounded-2xl bg-white p-3 shadow-sm dark:bg-slate-900">
               <p className="text-sm font-bold text-ink">{RISK_META[level].text}</p>
               <p className="text-xs text-muted-foreground">Risk level</p>
             </div>
-            <div className="rounded-2xl bg-white p-3 shadow-sm">
+            <div className="rounded-2xl bg-white p-3 shadow-sm dark:bg-slate-900">
               <p className="text-sm font-bold text-ink">
                 {(trend ?? stateTrend)
                   ? `${(trend ?? stateTrend)!.total_cases.toLocaleString('en-IN')}${stateTrend && !trend ? ' (state)' : ''}`
@@ -253,7 +253,7 @@ export default function DistrictPanel({ district, state, disease, risk, stateRis
               </p>
               <p className="text-xs text-muted-foreground">Recent cases (12 wks)</p>
             </div>
-            <div className="rounded-2xl bg-white p-3 shadow-sm">
+            <div className="rounded-2xl bg-white p-3 shadow-sm dark:bg-slate-900">
               <p className="text-sm font-bold text-ink">
                 {risk?.data_date
                   ? fmtDate(risk.data_date)
@@ -263,7 +263,7 @@ export default function DistrictPanel({ district, state, disease, risk, stateRis
               </p>
               <p className="text-xs text-muted-foreground">Data date</p>
             </div>
-            <div className="rounded-2xl bg-white p-3 shadow-sm">
+            <div className="rounded-2xl bg-white p-3 shadow-sm dark:bg-slate-900">
               <p className={`text-sm font-bold ${fresh.stale ? 'text-danger' : 'text-ok'}`}>
                 {fresh.stale ? 'STALE' : 'Current'}
               </p>
