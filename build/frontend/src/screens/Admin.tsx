@@ -104,6 +104,28 @@ export default function Admin() {
       .catch((e: Error) => setBedSettingsError(e.message))
   }, [])
 
+  // Explicit admin TEST Telegram (30 Dec 2026): the only bypass of
+  // TELEGRAM_TEST_MODE, which stays on. Server is admin-login-only;
+  // token/chat ids are never shown here.
+  const [telegramMsg, setTelegramMsg] = useState<string | null>(null)
+  const [telegramSending, setTelegramSending] = useState(false)
+  const sendTestTelegram = async () => {
+    setTelegramSending(true)
+    setTelegramMsg(null)
+    try {
+      const r = await apiV2.sendTestTelegram()
+      setTelegramMsg(r.message)
+    } catch (e) {
+      setTelegramMsg(
+        e instanceof Error
+          ? `TEST Telegram failed: ${e.message} Sign in as admin first.`
+          : 'TEST Telegram failed. Sign in as admin first.',
+      )
+    } finally {
+      setTelegramSending(false)
+    }
+  }
+
   const saveBedSettings = async () => {
     if (!bedSettings) return
     setBedSaving(true)
@@ -183,6 +205,26 @@ export default function Admin() {
         title="Admin"
         text="Users, weekly data imports, data freshness and the district mapping review."
       />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Telegram alert test</CardTitle>
+          <CardDescription>
+            Alerts run in test mode. This button is the only exception: one TEST-labelled
+            Telegram message to the registered chat id(s) on the server, admin login only.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Button onClick={() => void sendTestTelegram()} disabled={telegramSending}>
+            {telegramSending ? 'Sending…' : 'Send TEST Telegram to me'}
+          </Button>
+          {telegramMsg && (
+            <Alert>
+              <AlertDescription>{telegramMsg}</AlertDescription>
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
