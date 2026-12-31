@@ -874,6 +874,45 @@ export const apiV2 = {
     getJson<ForecastReasonsResponse>(
       `/api/v2/forecast-reasons${q({ state, district, disease })}`,
     ),
+  /** Fresh STATE-WISE dengue (NCVBDC 2021-2026 provisional).
+   *  State annual only — never district, never weekly, never fed
+   *  to the district forecast. Separate tab, district screens
+   *  unchanged. */
+  stateDengue: () => getJson<StateDengueResponse>('/api/v2/state-dengue'),
+  /** Hospital infrastructure: no state = All-India total. */
+  /** Admin-only explicit TEST Telegram (only bypass of test mode). */
+  sendTestTelegram: () =>
+    postJson<{ status: string; sent: number; recipients: number; message: string }>(
+      '/api/v2/admin/test-telegram',
+      {},
+    ),
+  infrastructure: (state?: string) =>
+    getJson<{ state: string; infrastructure: Infrastructure | null; note?: string }>(
+      `/api/v2/infrastructure${q(state ? { state } : {})}`,
+    ),
+}
+
+export interface StateDengueYear {
+  year: number
+  cases: number | null
+  deaths: number | null
+  provisional: boolean
+}
+
+export interface StateDengueResponse {
+  status: string
+  disease: string
+  level: string
+  source: string
+  source_url: string
+  fetched_date: string
+  provisional_note: string
+  note: string
+  years: number[]
+  india_totals: (StateDengueYear & { states_reporting: number })[]
+  top_states_2025: { state_ut: string; cases: number; deaths: number }[]
+  top_states_2026_provisional: { state_ut: string; cases: number; deaths: number }[]
+  states: { state_ut: string; years: StateDengueYear[] }[]
 }
 
 export interface SyndromeInfo {

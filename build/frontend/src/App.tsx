@@ -29,6 +29,8 @@ import Admin from './screens/Admin'
 import Outbreaks from './screens/Outbreaks'
 import Syndromes from './screens/Syndromes'
 import UploadForecast from './screens/UploadForecast'
+import StateTrend from './screens/StateTrend'
+import TelanganaFocus from './screens/TelanganaFocus'
 
 type Screen =
   | 'dashboard'
@@ -39,6 +41,8 @@ type Screen =
   | 'outbreaks'
   | 'syndromes'
   | 'upload'
+  | 'state-trend'
+  | 'telangana-focus'
 
 const NAV: { id: Screen; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -49,6 +53,8 @@ const NAV: { id: Screen; label: string }[] = [
   { id: 'syndromes', label: 'Syndromes' },
   { id: 'admin', label: 'Admin' },
   { id: 'upload', label: 'Upload & Forecast' },
+  { id: 'state-trend', label: 'State Trend' },
+  { id: 'telangana-focus', label: 'Telangana Focus' },
 ]
 
 export default function App() {
@@ -308,6 +314,16 @@ export default function App() {
         {screen === 'syndromes' && (
           <div className="h-full overflow-y-auto">
             <Syndromes />
+          </div>
+        )}
+        {screen === 'state-trend' && (
+          <div className="h-full overflow-y-auto">
+            <StateTrend />
+          </div>
+        )}
+        {screen === 'telangana-focus' && (
+          <div className="h-full overflow-y-auto">
+            <TelanganaFocus />
           </div>
         )}
         {screen === 'upload' && (
