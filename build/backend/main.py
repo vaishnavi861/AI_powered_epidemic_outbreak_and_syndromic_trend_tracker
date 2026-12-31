@@ -1532,14 +1532,40 @@ if _V2_AVAILABLE:
         bed number here. Returns the newest edition (2024-25) plus the
         2022-23 edition, each with source, source URL and as-on date.
         """
-        if not state:
-            return {"state": "", "infrastructure": None,
-                    "note": "Pass ?state=Maharashtra (or any state/UT)."}
+        # No state = All-India total, summed from state rows in code
+        # (30 Dec 2026: no All-India row exists in the table, so this
+        # returned null on Render; no re-load needed now).
+        state = state or "All India"
         infra = db.infrastructure(state)
         if infra is None:
             return {"state": state, "infrastructure": None,
                     "note": ("No verified infrastructure data for this state. "
                              "Run db/load_infrastructure.py after db/migrate.py.")}
         return {"state": state, "infrastructure": infra}
+
+    @app.get("/api/v2/state-dengue")
+    def state_dengue_v2():
+        """Fresh STATE-WISE dengue (NCVBDC, 2021-2026 provisional).
+
+        State annual cases/deaths only. Never mixed into the district
+        weekly series and never fed to the district forecast — see
+        state_dengue.py. No database needed; versioned CSV in repo.
+        """
+        from state_dengue import payload
+        return payload()
+
+    @app.post("/api/v2/admin/test-telegram")
+    def admin_test_telegram(
+            caller: dict = Depends(_auth_require_role("admin"))):
+        """Admin-only: send ONE TEST-labelled Telegram message.
+
+        The only bypass of TELEGRAM_TEST_MODE (which stays true in
+        Render): an explicit admin click, recipients only from
+        TELEGRAM_CHAT_IDS env, rate-limited, outbox-recorded.
+        Token/chat ids are never returned. See
+        telegram_provider.send_admin_test_telegram.
+        """
+        from telegram_provider import send_admin_test_telegram
+        return send_admin_test_telegram(outbox=_alert_outbox)
 
 

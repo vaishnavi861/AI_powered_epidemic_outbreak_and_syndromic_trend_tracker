@@ -132,6 +132,59 @@ class Database:
         """
         if not state:
             return None
+        # All-India total (30 Dec 2026 fix): there is no "All India"
+        # row in hospital_infrastructure — the CSV holds state rows
+        # only, so India totals returned null on Render. Compute the
+        # national total by summing the state rows already loaded;
+        # no re-load needed. ICU national row excluded from the sum
+        # (it would double-count; it is reported in editions only
+        # for its own row).
+        if state.strip().lower() in ("all india", "india"):
+            try:
+                cur = self._cursor()
+                cur.execute(
+                    "SELECT source_name, source_url, as_on_date,"
+                    " facility_type, SUM(total_beds)"
+                    " FROM hospital_infrastructure"
+                    " WHERE total_beds IS NOT NULL"
+                    " AND facility_type <> 'ICU beds (total)'"
+                    " GROUP BY source_name, source_url, as_on_date,"
+                    " facility_type"
+                    " ORDER BY as_on_date DESC, facility_type")
+                rows = cur.fetchall()
+                cur.close()
+            except Exception:  # noqa: BLE001
+                try:
+                    self._conn.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+                return None
+            if not rows:
+                return None
+            editions = {}
+            for source_name, source_url, as_on, facility, beds in rows:
+                ed = editions.setdefault(source_name, {
+                    "source": source_name, "source_url": source_url,
+                    "as_on_date": str(as_on), "breakdown": [],
+                    "total_beds": 0})
+                ed["breakdown"].append({"facility_type": facility,
+                                        "total_beds": int(beds)})
+                ed["total_beds"] += int(beds)
+            newest = max(editions.values(), key=lambda e: e["as_on_date"])
+            return {"state": "All India", "hdi_state": "All India",
+                    "total_beds": newest["total_beds"],
+                    "breakdown": newest["breakdown"],
+                    "source": newest["source"],
+                    "source_url": newest["source_url"],
+                    "as_on_date": newest["as_on_date"],
+                    "editions": sorted(editions.values(),
+                                       key=lambda e: e["as_on_date"],
+                                       reverse=True),
+                    "note": ("Total beds in public facilities across all "
+                             "States/UTs, summed from the state rows. "
+                             "These are TOTAL beds, not free beds; free "
+                             "beds come only from hospital reports. "
+                             "District beds are not publicly available.")}
         hdi_state = state
         merged_note = None
         if state.strip().lower() in ("dadra and nagar haveli", "daman and diu"):

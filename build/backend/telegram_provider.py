@@ -334,7 +334,7 @@ def telegram_recipients_for_alert(alert, telegram_store=None):
 
 def send_telegram(chat_id, text, alert_id=None, is_test=True,
                   outbox=None, provider=None, config=None,
-                  sleep=time.sleep):
+                  sleep=time.sleep, explicit_admin_test=False):
     """Send one Telegram message (or log it, in test mode).
     Returns the outbox record.
 
@@ -353,7 +353,12 @@ def send_telegram(chat_id, text, alert_id=None, is_test=True,
             "provider_msg_id": None, "attempts": 0, "next_retry_at": None,
             "cost_estimate": 0, "is_test": bool(is_test)}
 
-    if is_test_mode() or is_test:
+    # Explicit admin TEST click (30 Dec 2026) is the ONLY bypass of
+    # TELEGRAM_TEST_MODE: an admin-login-only endpoint passes
+    # explicit_admin_test=True with is_test=False and TEST-labelled
+    # text, to TELEGRAM_CHAT_IDS recipients only. Every other path
+    # (alerts, TEST alerts) stays test-logged while test mode is on.
+    if (is_test_mode() or is_test) and not explicit_admin_test:
         # TEST MODE: log only, send NOTHING to Telegram.
         return outbox.add({**base, "status": "test-logged", "attempts": 0,
                            "note": "TEST MODE — logged only, no Telegram message sent."})
@@ -450,3 +455,47 @@ def send_alert_telegram(alert, recipients, template_id,
             alert_id=alert.get("id"), is_test=bool(alert.get("is_test", True)),
             outbox=outbox, provider=provider, config=config, sleep=sleep))
     return records
+
+
+ADMIN_TEST_TEXT = (
+    "TEST — Epidemic Tracker alert test. This is a test message "
+    "sent by the admin to check Telegram alerts are working. "
+    "No outbreak. No action needed.")
+
+
+def send_admin_test_telegram(outbox=None, provider=None, sleep=time.sleep):
+    """One explicit admin TEST message to TELEGRAM_CHAT_IDS only.
+
+    Called ONLY by the admin-login-only endpoint
+    POST /api/v2/admin/test-telegram. Bypasses TELEGRAM_TEST_MODE
+    for this one click (env stays true); rate limit and outbox
+    still apply. Token/chat ids never returned — recipients masked.
+    """
+    chat_ids = get_telegram_chat_ids()
+    if not telegram_configured():
+        return {"status": "failed", "sent": 0, "recipients": 0,
+                "message": ("Telegram bot token is not set on the "
+                            "server (TELEGRAM_BOT_TOKEN). No message sent."),
+                "results": []}
+    if not chat_ids:
+        return {"status": "failed", "sent": 0, "recipients": 0,
+                "message": ("No Telegram chat id is set on the server "
+                            "(TELEGRAM_CHAT_IDS). No message sent."),
+                "results": []}
+    results = []
+    for chat_id in chat_ids:
+        rec = send_telegram(
+            chat_id, ADMIN_TEST_TEXT, is_test=False, outbox=outbox,
+            provider=provider, sleep=sleep, explicit_admin_test=True)
+        results.append({"recipient": rec["recipient"],
+                        "status": rec["status"], "note": rec["note"]})
+    sent = sum(1 for r in results if r["status"] == "sent")
+    if sent:
+        message = (f"TEST Telegram sent to {sent} of {len(results)} "
+                   "registered chat(s). Check your Telegram.")
+    else:
+        message = ("TEST Telegram could not be sent: "
+                   + "; ".join(r["note"] for r in results))
+    return {"status": "sent" if sent else "failed", "sent": sent,
+            "recipients": len(results), "message": message,
+            "results": results}
