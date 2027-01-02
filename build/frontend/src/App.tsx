@@ -122,7 +122,7 @@ export default function App() {
       <Toaster theme={theme} />
       {/* Header: logo + title, search, data-week chip, sign-in/theme.
           Nav below it wraps to two rows at 360px so nothing is cut. */}
-      <header className="border-b border-line bg-surface py-2">
+      <header className="sticky top-0 z-40 border-b border-line bg-surface/95 py-2 backdrop-blur">
         <div className="page-container">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -251,7 +251,7 @@ export default function App() {
         </div>
         {/* Eight items, black pill for the active one; wraps to two
             rows at 360px instead of scrolling sideways. */}
-        <nav className="mt-2 flex flex-wrap gap-1" aria-label="Main">
+        <nav className="thin-scroll mt-2 flex gap-1 overflow-x-auto pb-0.5" aria-label="Main">
           {NAV.map((n) => (
             <button
               key={n.id}
