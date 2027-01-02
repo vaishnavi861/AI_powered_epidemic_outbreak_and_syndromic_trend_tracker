@@ -210,8 +210,7 @@ export default function Admin() {
         <CardHeader>
           <CardTitle>Telegram alert test</CardTitle>
           <CardDescription>
-            Alerts run in test mode. This button is the only exception: one TEST-labelled
-            Telegram message to the registered chat id(s) on the server, admin login only.
+One TEST Telegram to you. Admin login only.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -229,7 +228,7 @@ export default function Admin() {
       <Card>
         <CardHeader>
           <CardTitle>Users</CardTitle>
-          <CardDescription>Accounts and roles come from the server (GET /auth/v2/users, admin only).</CardDescription>
+          <CardDescription>Accounts and roles.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {usersError && (

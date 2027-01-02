@@ -224,7 +224,7 @@ export default function UploadForecast() {
       <HeroCard
         pill="Upload & Forecast"
         title="Upload & Forecast"
-        text="Upload weekly cases for up to 4 districts and see a 2026 baseline forecast computed from your file only — for showing the project working to the jury."
+        text="Upload weekly cases (up to 4 districts) and see a baseline forecast from your file only."
       />
 
       <Card className="rounded-2xl bg-white shadow-sm dark:bg-slate-900">

@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { apiV2, FALLBACK_STATES, type SyndromesResponse, type SyndromicTrendsResponse } from '../api'
 import HeroCard from '../components/HeroCard'
+import Expand from '../components/Expand'
 import TrendSpark from '../components/TrendSpark'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
@@ -55,7 +56,7 @@ export default function Syndromes() {
       <HeroCard
         pill="Syndromes"
         title="Syndromic trends"
-        text="Symptom patterns before a diagnosis. A clinic sees fever, diarrhoea or brain fever first — the diagnosis comes later. These trends group the reported disease labels by the symptom they present as, so a spike shows up before lab confirmation."
+        text="Symptom patterns before diagnosis — early spike, before lab confirmation."
       />
       <Card>
         <CardContent className="flex flex-wrap gap-4 pt-4">
@@ -136,7 +137,7 @@ export default function Syndromes() {
       ) : null}
 
       {mapping && (
-        <Card>
+        <Expand title="How diseases group into syndromes"><Card className="shadow-none ring-0">
           <CardContent className="space-y-3 pt-4">
             <h2 className="text-lg font-semibold">How diseases group into syndromes</h2>
             {mapping.syndromes.map((s) => (
@@ -159,7 +160,7 @@ export default function Syndromes() {
               </Alert>
             ))}
           </CardContent>
-        </Card>
+        </Card></Expand>
       )}
     </div>
   )

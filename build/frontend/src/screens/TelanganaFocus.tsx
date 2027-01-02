@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react'
 import HeroCard from '../components/HeroCard'
 import TelanganaMap from '../components/TelanganaMap'
+import Expand from '../components/Expand'
 import { Card, CardContent } from '../components/ui/card'
 import { DEMO } from './telanganaDemoData'
 
@@ -181,9 +182,15 @@ export default function TelanganaFocus() {
       <HeroCard
         pill="Telangana Focus"
         title="Telangana: district to village drill-down"
-        text="All Telangana districts are present. Medchal-Malkajgiri and Rangareddy are precise end to end: State, District, Mandal, Village, with hospital beds. Demo mode only in this new tab."
+        text="33 districts · Medchal-Malkajgiri and Rangareddy drill down to mandal and village."
       />
       <DemoBanner />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Telangana summary">
+        {[['Districts','33'],['Focus districts','Medchal · Rangareddy'],['Telangana dengue 2025','8,412 cases'],['Govt beds (state)','29,063']].map(([a,b])=>(
+          <div key={a} className="min-w-0 rounded-2xl bg-white p-3.5 shadow-sm dark:bg-slate-900"><p className="text-xs text-slate-500 dark:text-slate-400">{a}</p><p className="break-words text-lg font-bold text-slate-900 dark:text-white">{b}</p></div>
+        ))}
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400">Sources: NCVBDC 2025 · Health Dynamics of India 2024-25, as on 31 Mar 2025. Detail below.</p>
 
       {/* Telangana district map, two views like India map */}
       <section id="tg-map" aria-label="Telangana district map demo">
@@ -194,9 +201,7 @@ export default function TelanganaFocus() {
               <span className="ml-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">DEMO colours</span>
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              District shapes on Streets and Satellite views, like the India map. Red outline:
-              Medchal-Malkajgiri and Rangareddy focus districts. Click a focus district to drill
-              down to mandal and village below. Other districts show district summary only.
+              Streets / Satellite views. Click Medchal-Malkajgiri or Rangareddy to drill down.
             </p>
             <div className="grid gap-3 lg:grid-cols-[1fr_260px]">
               <div className="h-[420px] overflow-hidden rounded-xl ring-1 ring-slate-200 dark:ring-slate-700 sm:h-[520px]">
@@ -254,14 +259,12 @@ export default function TelanganaFocus() {
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
               Real context <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">REAL</span>
             </h2>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
               {[
                 ['Telangana dengue 2023', '8,016 cases · 1 death', 'NCVBDC state data'],
                 ['Telangana dengue 2024', '10,077 cases · 0 deaths', 'NCVBDC state data'],
                 ['Telangana dengue 2025', '8,412 cases · 0 deaths', 'NCVBDC state data'],
                 ['Nipah Telangana Dec 2026', '7 cases · 5 deaths', 'WHO, Jagtial & Karimnagar'],
-                ['Govt hospital beds', '29,063 beds', 'Health Dynamics of India 2024-25, as on 31 Mar 2025'],
-                ['Hospitals listed', '434 govt · 4,931 private', 'ABDM-based records, reported beds only'],
                 ['Medchal-Malkajgiri hospitals', '418 hospitals', '31 public · 380 private listed'],
                 ['Rangareddy hospitals', '486 hospitals', '25 public · 395 private listed'],
               ].map(([t, v, s]) => (
@@ -272,6 +275,12 @@ export default function TelanganaFocus() {
                 </div>
               ))}
             </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[['Medchal-Malkajgiri — real dengue','475 cases till 30 Aug 2024 · 136 in 7 days to 6 Aug 2026'],['Rangareddy — real dengue','260 cases till 30 Aug 2024 · 196 in 7 days to 6 Aug 2026']].map(([a,b])=>(
+                <div key={a} className="rounded-xl bg-emerald-50 p-3.5 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:ring-emerald-800"><p className="font-bold text-slate-900 dark:text-white">{a}</p><p className="mt-1 text-sm text-slate-700 dark:text-slate-200">{b}</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Official snapshots, not weekly series. Sources in expand below.</p></div>
+              ))}
+            </div>
+            <Expand title="Real data detail — timelines, district snapshots, yearly table, records">
             <div className="grid gap-3 lg:grid-cols-2">
               <SnapshotTimeline title="Medchal-Malkajgiri dengue — real snapshot timeline" items={MEDCHAL_SNAPSHOTS} />
               <SnapshotTimeline title="Rangareddy dengue — real snapshot timeline" items={RANGAREDDY_SNAPSHOTS} />
@@ -342,13 +351,11 @@ export default function TelanganaFocus() {
               </div>
             </div>
 
+            </Expand>
             <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-800">
               <p className="font-bold text-amber-900 dark:text-amber-200">What real data is still not public</p>
               <p className="mt-1 text-sm text-amber-900 dark:text-amber-100">
-                No public weekly one-year patient series for Medchal-Malkajgiri or Rangareddy, no
-                mandal/village patient counts, no district dengue death count, and no live free
-                beds. That data is inside IHIP and needs District Surveillance Officer / DM&amp;HO
-                permission. Until then, the drill-down below stays DEMO-labelled.
+                Weekly mandal/village patient data is not public — it needs IHIP / District Surveillance Officer permission, so drill-down stays DEMO-labelled.
               </p>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -371,6 +378,7 @@ export default function TelanganaFocus() {
               Other districts: district-level summary only. Medchal-Malkajgiri and Rangareddy:
               precise end to end below.
             </p>
+            <Expand title="Show all 33 districts (DEMO summary)">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {DEMO.districts.map((d) => (
                 <div
@@ -387,6 +395,7 @@ export default function TelanganaFocus() {
                 </div>
               ))}
             </div>
+            </Expand>
           </CardContent>
         </Card>
       </section>

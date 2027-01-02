@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiV2, fmtDate, type Infrastructure, type StateDengueResponse } from '../api'
 import HeroCard from '../components/HeroCard'
+import Expand from '../components/Expand'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import { Card, CardContent } from '../components/ui/card'
 import { Label } from '../components/ui/label'
@@ -66,14 +67,12 @@ export default function StateTrend() {
       <HeroCard
         pill="State Trend"
         title="Fresh state-wise dengue trend"
-        text="State annual dengue cases and deaths for India, 2021 to 2026, from the National Center for Vector Borne Diseases Control (NCVBDC), Ministry of Health and Family Welfare. 2026 figures are provisional till 28 Feb 2026."
+        text="India dengue by state, 2021–2026 · NCVBDC · 2026 provisional till 28 Feb 2026."
       />
 
       <Alert>
         <AlertDescription>
-          State annual data. District weekly forecast still needs IHIP export. This tab is
-          separate — the district-wise Dashboard, Map and forecast are unchanged, and this
-          data does not feed the district model.
+State data only — it does not feed the district forecast. District weekly data needs IHIP export.
         </AlertDescription>
       </Alert>
 
@@ -120,7 +119,7 @@ export default function StateTrend() {
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <Expand title="Top states — 2025 and 2026 provisional"><div className="grid gap-4 lg:grid-cols-2">
             {[
               { title: 'Top states — 2025', rows: data.top_states_2025 },
               { title: 'Top states — 2026 provisional *', rows: data.top_states_2026_provisional },
@@ -143,7 +142,7 @@ export default function StateTrend() {
                 </CardContent>
               </Card>
             ))}
-          </div>
+          </div></Expand>
 
           <Card className="bg-white dark:bg-slate-900">
             <CardContent className="space-y-3 p-4 sm:p-5">
@@ -246,7 +245,7 @@ export default function StateTrend() {
                   in {infra.state}, total beds in public facilities
                 </span>
               </p>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Expand title="Beds by facility type"><div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {infra.breakdown.map((b) => (
                   <div key={b.facility_type} className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
                     <p className="break-words text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -255,11 +254,9 @@ export default function StateTrend() {
                     <p className="text-lg font-bold text-slate-900 dark:text-white">{fmt(b.total_beds)}</p>
                   </div>
                 ))}
-              </div>
+              </div></Expand>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Source: {infra.source}, as on {fmtDate(infra.as_on_date)}. District beds are
-                not publicly available, so no district bed number is shown. These are total
-                beds, not free beds — free beds are hospital-reported only, with a timestamp.
+                Source: {infra.source}, as on {fmtDate(infra.as_on_date)}. State totals only, not free beds.
               </p>
             </>
           )}

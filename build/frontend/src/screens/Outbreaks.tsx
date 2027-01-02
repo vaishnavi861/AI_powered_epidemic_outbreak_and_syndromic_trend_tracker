@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { apiV2, DISEASES, FALLBACK_STATES, type OutbreakItem } from '../api'
 import HeroCard from '../components/HeroCard'
+import Expand from '../components/Expand'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
 import { Card, CardContent } from '../components/ui/card'
@@ -53,7 +54,7 @@ export default function Outbreaks() {
       <HeroCard
         pill="Outbreaks"
         title="Outbreaks detected"
-        text="Every outbreak this system has actually detected — alerts raised by clinic counts, forecasts and bed surges, plus the AES clusters that are the Nipah early-warning signal. An alert is a signal to investigate; an AES cluster is 'investigate', never 'confirmed Nipah'."
+        text="Detected signals to investigate. AES cluster means investigate, never confirmed Nipah."
       />
       <Card>
         <CardContent className="flex flex-wrap gap-4 pt-4">
@@ -110,7 +111,7 @@ export default function Outbreaks() {
             {aes.length > 0 && `, ${aes.length} AES cluster${aes.length === 1 ? '' : 's'}`}
           </p>
           <div className="space-y-2">
-            {items.map((x) => (
+            {items.slice(0, 10).map((x) => (
               <Card key={x.id}>
                 <CardContent className="flex flex-wrap items-start gap-3 pt-4">
                   <Badge variant={x.kind === 'aes-cluster' ? 'outline' : 'default'}>
@@ -133,6 +134,23 @@ export default function Outbreaks() {
               </Card>
             ))}
           </div>
+          {items.length > 10 && (
+            <Expand title={`Show remaining ${items.length - 10} signals`}>
+              <div className="space-y-2">
+                {items.slice(10).map((x) => (
+                  <div key={x.id} className="flex flex-wrap items-start gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+                    <Badge variant={x.kind === 'aes-cluster' ? 'outline' : 'default'}>{x.kind === 'aes-cluster' ? 'AES cluster' : `Alert — ${x.level}`}</Badge>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium">{x.disease} — {x.district}, {x.state}</p>
+                      <p className="text-sm text-muted-foreground">Start week {x.start_week}{x.peak_cases != null && ` · peak ${x.peak_cases} cases`} · status: {x.status}{x.is_test && ' · TEST'}</p>
+                      <p className="text-sm">{x.reason}</p>
+                      <p className="text-xs text-muted-foreground">Source: {x.source}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Expand>
+          )}
         </>
       )}
     </div>

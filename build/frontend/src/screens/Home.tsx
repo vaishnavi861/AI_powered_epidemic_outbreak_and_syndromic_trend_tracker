@@ -527,6 +527,7 @@ export default function Home({ user, goAlerts, searchRequest }: Props) {
             focusRequest={focusRequest}
             disease={disease}
             weekLabel={week ? `Week of ${fmtDate(week)}` : ''}
+            basemap="satellite"
           />
           {selected && (
             <DistrictPanel
@@ -590,7 +591,6 @@ export default function Home({ user, goAlerts, searchRequest }: Props) {
             About screen, on Home itself (open by default, collapsible).
             Every number carries its source and date. */}
         <details
-          open
           className="border-t border-line bg-surface px-3 py-2 text-xs text-ink-soft"
           aria-label="About this data"
         >
@@ -677,7 +677,7 @@ export default function Home({ user, goAlerts, searchRequest }: Props) {
             <p className="text-sm text-muted-foreground">No AES clusters flagged right now.</p>
           )}
           <ul className="space-y-1">
-            {nipah.map((c, i) => (
+            {nipah.slice(0, 5).map((c, i) => (
               <li key={`${c.district}-${c.week}-${i}`} className="text-sm text-ink-soft">
                 <span className="font-medium text-ink">{c.district}</span>, {c.state} ·{' '}
                 {fmtDate(c.week)} · {c.cases} cases (baseline {c.baseline_8w}) — investigate
@@ -696,7 +696,7 @@ export default function Home({ user, goAlerts, searchRequest }: Props) {
 }
 
 function toFeed(list: AlertV2[]): FeedAlert[] {
-  return list.slice(0, 8).map((a) => ({
+  return list.slice(0, 5).map((a) => ({
     key: String(a.id),
     level: a.level,
     district: a.district ?? null,
