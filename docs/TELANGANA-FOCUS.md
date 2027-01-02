@@ -75,3 +75,36 @@ Telangana Focus tab only; present Dashboard/India map unchanged.
   Chromium tile requests fail through its tunnel, so screenshot
   runs fetched the same public tiles via Node proxy and fulfilled
   them to the browser; app code uses the normal tile URLs.
+
+## Real data expanded (2 Jan 2027)
+
+User: "Update how much real data is possible that much".
+Telangana Focus REAL section only; present Dashboard/Map/district
+screens unchanged; DEMO banner and drill-down unchanged.
+
+Added, every number with source and date on screen:
+- Medchal-Malkajgiri dengue snapshot timeline: 165 (1 Jan-15 Aug
+  2022), 405 (to 21 Aug 2024), 426 (to 25 Aug 2024), 475 (to
+  30 Aug 2024), 136 in 7 days to 6 Aug 2026. Official snapshots,
+  not a weekly series; +21 in 4 days and +49 in 5 days labelled
+  derived from cumulative snapshots.
+- Rangareddy dengue snapshots: 222 (to 21 Aug 2024), 260 (to
+  30 Aug 2024), 196 in 7 days to 6 Aug 2026; +38 in 9 days
+  derived. Verified in the same DPH / Health Minister / state
+  surveillance releases.
+- Top-10 district dengue tables for 21 Aug 2024 and 30 Aug 2024,
+  and districts named for 7 days to 6 Aug 2026. Districts not
+  named in a release are "not in this release", never zero.
+- NCVBDC Telangana yearly 2021-2026 provisional (230 till
+  28 Feb 2026); deaths conflict kept separate: NCVBDC 1 death
+  2021-2025 vs MCCD 270 in 2021-2024, never merged.
+- EpiClim Telangana totals, IDSP Rangareddy event (48 ADD cases,
+  26 Jun 2024), Nipah 7/5 Jagtial-Karimnagar, mandal/village
+  structure counts, ABDM hospital counts with duplicate /
+  self-reported / lower-limit caveats, HDI state beds 29,063.
+- Gaps box: no public weekly one-year series, mandal/village
+  patient counts, district dengue deaths or live free beds;
+  IHIP / District Surveillance Officer permission needed.
+Real data never feeds the district forecast or alerts.
+Screenshots 21-23 in
+`workspace/your_files/telangana-focus-screenshots/`.
