@@ -13,10 +13,121 @@ import { Card, CardContent } from '../components/ui/card'
 import { DEMO } from './telanganaDemoData'
 
 const FOCUS = ['Medchal-Malkajgiri', 'Rangareddy'] as const
+
+const RANGAREDDY_SNAPSHOTS = [
+  { cases: '222', period: '1 Jan – 21 Aug 2024', type: 'Cumulative', source: 'Director of Public Health briefing, via The Hindu, 24 Aug 2024', href: 'https://www.thehindu.com/news/national/telangana/telangana-reports-4648-dengue-cases-with-zero-fatalities-in-2024-dph/article68562164.ece', derived: '' },
+  { cases: '260', period: '1 Jan – 30 Aug 2024', type: 'Cumulative', source: 'Health Minister review release, via Deccan Chronicle, 31 Aug 2024', href: 'https://www.deccanchronicle.com/amp/southern-states/telangana/telangana-reports-dengue-surge-1820492', derived: '+38 cases in 9 days — derived from cumulative snapshots' },
+  { cases: '196', period: '7 days up to 6 Aug 2026', type: '7-day count', source: 'State surveillance data, via Deccan Chronicle, 16 Aug 2026', href: 'https://www.deccanchronicle.com/amp/southern-states/telangana/telangana-records-230-dengue-cases-in-4-months-1979656', derived: '' },
+] as const
+
+// Real top-district dengue snapshots (official releases). Only
+// districts named in the release are shown — other districts are
+// "not in this release", never zero.
+const REAL_DISTRICT_SNAPSHOTS = [
+  {
+    title: 'Top 10 districts · 1 Jan – 21 Aug 2024',
+    source: 'Director of Public Health briefing, via The Hindu, 24 Aug 2024. Telangana total 4,648 cases, 0 deaths, 66,589 samples, 7% positivity.',
+    href: 'https://www.thehindu.com/news/national/telangana/telangana-reports-4648-dengue-cases-with-zero-fatalities-in-2024-dph/article68562164.ece',
+    rows: [['Hyderabad', 1697], ['Suryapet', 416], ['Medchal-Malkajgiri', 405], ['Khammam', 346], ['Nalgonda', 322], ['Nizamabad', 243], ['Rangareddy', 222], ['Jagtial', 147], ['Sangareddy', 115], ['Warangal', 102]],
+  },
+  {
+    title: 'Top 10 districts · 1 Jan – 30 Aug 2024',
+    source: 'Health Minister review release, via Deccan Chronicle, 31 Aug 2024. Telangana total 6,242 cases, 1,06,356 samples, 6% positivity.',
+    href: 'https://www.deccanchronicle.com/amp/southern-states/telangana/telangana-reports-dengue-surge-1820492',
+    rows: [['Hyderabad', 2073], ['Suryapet', 506], ['Medchal-Malkajgiri', 475], ['Khammam', 407], ['Nizamabad', 362], ['Nalgonda', 351], ['Rangareddy', 260], ['Jagtial', 209], ['Sangareddy', 198], ['Warangal', 128]],
+  },
+  {
+    title: 'Districts named · 7 days up to 6 Aug 2026',
+    source: 'State surveillance data, via Deccan Chronicle, 16 Aug 2026. GHMC is a city corporation area, shown as reported.',
+    href: 'https://www.deccanchronicle.com/amp/southern-states/telangana/telangana-records-230-dengue-cases-in-4-months-1979656',
+    rows: [['GHMC (Hyderabad city)', 532], ['Rangareddy', 196], ['Warangal Urban', 142], ['Medchal-Malkajgiri', 136], ['Karimnagar', 93], ['Nizamabad', 89], ['Khammam', 85], ['Bhadradri Kothagudem', 82], ['Mahabubnagar', 51], ['Sangareddy', 37]],
+  },
+] as const
+
+const NCVBDC_TELANGANA = [
+  ['2021', '7,135', '0'], ['2022', '8,972', '0'], ['2023', '8,016', '1'],
+  ['2024', '10,077', '0'], ['2025', '8,412', '0'], ['2026*', '230', '0'],
+] as const
 type Focus = (typeof FOCUS)[number]
 
 const riskColor = (r: string) =>
   r === 'High' ? 'bg-red-100 text-red-800' : r === 'Medium' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+
+// REAL Medchal-Malkajgiri dengue snapshots from official releases
+// reported in news. These are dated cumulative / 7-day snapshots,
+// NOT a weekly series, and never feed the forecast or alerts.
+const MEDCHAL_SNAPSHOTS = [
+  {
+    cases: '165',
+    period: '1 Jan – 15 Aug 2022',
+    type: 'Cumulative',
+    source: 'The Hindu, 20 Aug 2022',
+    href: 'https://www.thehindu.com/news/national/telangana/over-3000-dengue-cases-in-ts-so-far-this-year-less-compared-to-last-few-years/article65791513.ece',
+    derived: '',
+  },
+  {
+    cases: '405',
+    period: '1 Jan – 21 Aug 2024',
+    type: 'Cumulative',
+    source: 'Director of Public Health briefing, via The Hindu, 24 Aug 2024',
+    href: 'https://www.thehindu.com/news/national/telangana/telangana-reports-4648-dengue-cases-with-zero-fatalities-in-2024-dph/article68562164.ece',
+    derived: '',
+  },
+  {
+    cases: '426',
+    period: '1 Jan – 25 Aug 2024',
+    type: 'Cumulative',
+    source: 'Director of Public Health bulletin, via The Hindu / New Indian Express, 26–27 Aug 2024',
+    href: '',
+    derived: '+21 cases in 4 days — derived from cumulative snapshots',
+  },
+  {
+    cases: '475',
+    period: '1 Jan – 30 Aug 2024',
+    type: 'Cumulative',
+    source: 'Health Minister review release, via Deccan Chronicle',
+    href: 'https://www.deccanchronicle.com/amp/southern-states/telangana/telangana-reports-dengue-surge-1820492',
+    derived: '+49 cases in 5 days — derived from cumulative snapshots',
+  },
+  {
+    cases: '136',
+    period: '7 days up to 6 Aug 2026',
+    type: '7-day count',
+    source: 'State surveillance data, via Deccan Chronicle',
+    href: 'https://www.deccanchronicle.com/amp/southern-states/telangana/telangana-records-230-dengue-cases-in-4-months-1979656',
+    derived: '',
+  },
+] as const
+
+function SnapshotTimeline({ title, items }: { title: string; items: readonly { cases: string; period: string; type: string; source: string; href: string; derived: string }[] }) {
+  return (
+    <div className="rounded-xl bg-emerald-50 p-3 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:ring-emerald-800 sm:p-4">
+      <h3 className="font-bold text-slate-900 dark:text-white">{title}</h3>
+      <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+        Official snapshots, not a weekly series. Cumulative means cases from 1 January to that
+        date. These real numbers never feed the district forecast or alerts.
+      </p>
+      <ol className="mt-3 space-y-3 border-l-2 border-emerald-300 pl-4 dark:border-emerald-700">
+        {items.map((s) => (
+          <li key={`${s.period}-${s.cases}`} className="relative">
+            <span className="absolute -left-[21px] top-1.5 h-3 w-3 rounded-full bg-emerald-600 ring-2 ring-white dark:ring-slate-900" />
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-2xl font-extrabold text-emerald-800 dark:text-emerald-300">{s.cases}</span>
+              <span className="font-bold text-slate-900 dark:text-white">dengue cases</span>
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">{s.type}</span>
+              <span className="text-sm text-slate-600 dark:text-slate-300">{s.period}</span>
+            </p>
+            {s.derived && <p className="mt-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">{s.derived}</p>}
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Source: {s.source}
+              {s.href && <> · <a className="font-medium text-emerald-800 underline underline-offset-2 dark:text-emerald-300" href={s.href} target="_blank" rel="noreferrer">open source</a></>}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
 
 function DemoBanner() {
   return (
@@ -160,6 +271,85 @@ export default function TelanganaFocus() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">{s}</p>
                 </div>
               ))}
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
+              <SnapshotTimeline title="Medchal-Malkajgiri dengue — real snapshot timeline" items={MEDCHAL_SNAPSHOTS} />
+              <SnapshotTimeline title="Rangareddy dengue — real snapshot timeline" items={RANGAREDDY_SNAPSHOTS} />
+            </div>
+
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white">Telangana districts — real dengue snapshots</h3>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                Only districts named in each official release are shown. A district not named is
+                “not in this release”, never zero. Bars compare districts inside one snapshot only.
+              </p>
+              <div className="mt-3 grid gap-3 lg:grid-cols-3">
+                {REAL_DISTRICT_SNAPSHOTS.map((snap) => {
+                  const max = Math.max(...snap.rows.map((r) => Number(r[1])))
+                  return (
+                    <div key={snap.title} className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">{snap.title}</p>
+                      <div className="mt-2 space-y-1.5">
+                        {snap.rows.map(([name, cases]) => (
+                          <div key={String(name)}>
+                            <p className="flex justify-between gap-2 text-xs">
+                              <span className={name === 'Medchal-Malkajgiri' || name === 'Rangareddy' ? 'font-bold text-emerald-800 dark:text-emerald-300' : 'text-slate-600 dark:text-slate-300'}>{name}</span>
+                              <span className="font-bold text-slate-900 dark:text-white">{Number(cases).toLocaleString('en-IN')}</span>
+                            </p>
+                            <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                              <div className={`h-full rounded-full ${name === 'Medchal-Malkajgiri' || name === 'Rangareddy' ? 'bg-emerald-600' : 'bg-slate-400'}`} style={{ width: `${Math.max(3, (Number(cases) / max) * 100)}%` }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                        Source: {snap.source} · <a className="font-medium text-emerald-800 underline underline-offset-2 dark:text-emerald-300" href={snap.href} target="_blank" rel="noreferrer">open source</a>
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-2">
+              <div className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+                <h3 className="font-bold text-slate-900 dark:text-white">Telangana dengue by year — state level</h3>
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full min-w-[320px] text-left text-sm">
+                    <thead><tr className="border-b border-slate-200 text-slate-500 dark:border-slate-700"><th className="py-1.5 pr-3">Year</th><th className="py-1.5 pr-3">Cases</th><th className="py-1.5">Deaths (NCVBDC)</th></tr></thead>
+                    <tbody>{NCVBDC_TELANGANA.map(([y, c, d]) => (
+                      <tr key={y} className="border-b border-slate-100 dark:border-slate-700"><td className="py-1.5 pr-3 font-bold">{y}</td><td className="py-1.5 pr-3">{c}</td><td className="py-1.5">{d}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  Source: NCVBDC state dengue data. *2026 provisional till 28 Feb 2026. State data
+                  is never split into districts and never feeds the district forecast. Deaths
+                  conflict by source: NCVBDC records 1 Telangana dengue death in 2021–2025, while
+                  MCCD death certificates record 270 in 2021–2024 (45, 99, 79, 47). Both are
+                  shown separately, never merged.
+                </p>
+              </div>
+              <div className="min-w-0 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">
+                <h3 className="font-bold text-slate-900 dark:text-white">More real records</h3>
+                <ul className="mt-2 list-disc space-y-1.5 pl-5 text-slate-600 dark:text-slate-300">
+                  <li><b>EpiClim Telangana:</b> 218 records, 23 districts, 9,841 cases, 38 deaths, 15 Jun 2009 – 4 Apr 2022. Dengue: 47 records, 2,530 cases, 6 deaths. Source: project dataset from IDSP via Zenodo.</li>
+                  <li><b>IDSP event, Rangareddy:</b> Acute Diarrhoeal Disease, 48 cases, 0 deaths, week of 26 Jun 2024. No Medchal-Malkajgiri event in 210 IDSP weeks checked. Source: IDSP weekly outbreak reports in project.</li>
+                  <li><b>Nipah, Telangana Dec 2026:</b> 7 cases, 5 deaths, Jagtial and Karimnagar — not Medchal-Malkajgiri or Rangareddy. Source: WHO.</li>
+                  <li><b>Structure:</b> Medchal-Malkajgiri 15 mandals, 154 villages; Rangareddy 27 mandals, 648 revenue villages. Names and counts are real; patient counts per mandal/village are not public. Source: LGD lists.</li>
+                  <li><b>Hospitals:</b> Medchal-Malkajgiri 418 hospitals + 158 smaller centres, 163 listing 3,439 ICU beds. Rangareddy 486 hospitals + 631 smaller centres, 188 listing 3,615 ICU beds. Telangana 5,365 facilities, reported beds 31,495 government / 1,23,867 private. Source: ABDM Health Facility Registry-based records — duplicates and self-reported beds, cleaning needed, lower-limit counts only, never exact capacity. Government beds 29,063 are HDI 2024-25 state total only.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-800">
+              <p className="font-bold text-amber-900 dark:text-amber-200">What real data is still not public</p>
+              <p className="mt-1 text-sm text-amber-900 dark:text-amber-100">
+                No public weekly one-year patient series for Medchal-Malkajgiri or Rangareddy, no
+                mandal/village patient counts, no district dengue death count, and no live free
+                beds. That data is inside IHIP and needs District Surveillance Officer / DM&amp;HO
+                permission. Until then, the drill-down below stays DEMO-labelled.
+              </p>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Real state data is never split into districts, mandals or villages. Everything below
